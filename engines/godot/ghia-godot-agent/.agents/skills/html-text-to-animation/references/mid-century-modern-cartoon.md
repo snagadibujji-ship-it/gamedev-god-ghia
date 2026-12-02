@@ -1,0 +1,26 @@
+# Mid-Century Modern Cartoon
+
+## Overview
+
+Geometric characters, sparse backgrounds, and bold limited color recall optimistic 1950s commercial animation.
+
+## Metadata
+
+- Collection: Cartoon Styles
+- Medium: HTML, SVG, Canvas, WebGL, or generated visual assets
+- Best for: designed explainers, retro advertising, and witty character scenes
+
+## Signature Features
+
+- Geometric simplified anatomy.
+- Flat limited palette.
+- Asymmetric layouts.
+- Selective angular motion.
+
+## Style Prompt
+
+Create a polished HTML animation in the **Mid-Century Modern Cartoon** style. Use strong silhouettes, held poses, and economical transitions. Let background shapes support composition rather than simulate a real environment.
+
+## Avoid
+
+- Rubber-hose curves, modern corporate gradients, dense scenery, realistic perspective, or soft 3D rendering.

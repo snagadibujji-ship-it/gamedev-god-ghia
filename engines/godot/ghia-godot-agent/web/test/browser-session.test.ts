@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { BrowserContext, Page } from "playwright-core";
+import { BrowserSession, normalizeKey, type BrowserStep } from "../src/services/browser-session";
+
+const EMPTY_PAGE_SNAPSHOT = "(page has no readable or interactive content)";
+
+interface FakePageOptions {
+  gotoError?: Error;
+  /** Full override, used by the queue test to observe how many navigations overlap. */
+  goto?: () => Promise<void>;
+  /** Receives the same arguments as `page.evaluate`, so a test can tell the collector from the shim. */
+  evaluate?: (pageFunction?: unknown) => Promise<unknown>;
+  html?: string;
+  url?: string;
+  popup?: Page;
+  onClick?: () => void;
+  onClose?: () => void;
+}
+
+/** Minimal stand-in for the agent page; only the calls the session actually makes are implemented. */
+function createFakePage(options: FakePageOptions = {}): Page {
+  const pages: Page[] = [];
+  const locator = {
+    first: () => locator,
+    count: async () => 1,
+    click: async () => {
+      options.onClick?.();
+      if (options.popup !== undefined) pages.push(options.popup);
+    },
+  };
+  const page = {
+    isClosed: () => false,
+    url: () => options.url ?? "https://example.com/",
+    title: async () => "Example",
+    context: () => ({ pages: () => pages }) as unknown as BrowserContext,
+    // The page doubles as its own frame: collection runs through `frame.evaluate`.
+    frames: () => [page],
+    mainFrame: () => page,
+    addInitScript: async () => undefined,
+    goto: async () => {
+      if (options.goto !== undefined) {
+        await options.goto();
+        return null;
+      }
+      if (options.gotoError !== undefined) throw options.gotoError;
+      return null;
+    },
+    waitForLoadState: async () => undefined,
+    waitForTimeout: async () => undefined,
+    content: async () => options.html ?? "<html><body><p>empty</p></body></html>",
+    evaluate: options.evaluate ?? (async () => []),
+    locator: () => locator,
+    close: async () => { options.onClose?.(); },
+  };
+  pages.push(page as unknown as Page);
+  return page as unknown as Page;
+}
+
+function step(action: BrowserStep["action"], extra: Partial<BrowserStep> = {}): BrowserStep {
+  return { action, ...extra };
+}
+
+test("observe elements reports page metadata and a snapshot", async () => {
+  const session = new BrowserSession(async () => createFakePage());
+  const result = await session.observe("elements");
+  assert.equal(result.ok, true);
+  assert.equal(result.url, "https://example.com/");
+  assert.equal(result.title, "Example");
+  assert.equal(result.snapshot, EMPTY_PAGE_SNAPSHOT);
+  assert.equal(result.error, "");
+  assert.equal(result.screenshotPath, "");
+});
+
+test("open does not collect a snapshot", async () => {
+  let collected = 0;
+  // The `__name` shim is installed with a string evaluate; only a function call is a collection.
+  const page = createFakePage({ evaluate: async (pageFunction) => { if (typeof pageFunction === "function") collected += 1; return []; } });
+  const session = new BrowserSession(async () => page);
+  const result = await session.open("https://example.com");
+  assert.equal(result.ok, true);
+  assert.equal(result.snapshot, "");
+  assert.equal(collected, 0);
+});
+
+test("open reports navigation failure without observing the page", async () => {
+  const failure = new Error("net::ERR_NAME_NOT_RESOLVED");
+  const session = new BrowserSession(async () => createFakePage({ gotoError: failure }));
+  const result = await session.open("https://nope.invalid");
+  assert.equal(result.ok, false);
+  assert.ok(result.error.includes("open failed"));
+  assert.ok(result.error.includes("net::ERR_NAME_NOT_RESOLVED"));
+  assert.equal(result.snapshot, "");
+});
+
+test("open rejects a non-http url as a result failure instead of a crash", async () => {
+  const session = new BrowserSession(async () => createFakePage());
+  const result = await session.open("file:///etc/passwd");
+  assert.equal(result.ok, false);
+  assert.ok(result.error.includes("http"));
+});
+
+test("act stops the batch at the first failing step", async () => {
+  const session = new BrowserSession(async () => createFakePage());
+  const result = await session.act([step("press")], "");
+  assert.equal(result.ok, false);
+  assert.ok(result.error.includes("press failed"));
+});
+
+test("act continues a batch on a popup promoted by a click", async () => {
+  let popupClicks = 0;
+  let originalClosed = 0;
+  const popup = createFakePage({ url: "https://popup.example/", onClick: () => { popupClicks += 1; } });
+  const session = new BrowserSession(async () => createFakePage({ popup, onClose: () => { originalClosed += 1; } }));
+  const result = await session.act([
+    step("click", { selector: "a[target=_blank]" }),
+    step("click", { selector: "#continue" }),
+  ], "");
+  assert.equal(result.ok, true);
+  assert.equal(result.url, "https://popup.example/");
+  assert.equal(popupClicks, 1);
+  assert.equal(originalClosed, 1);
+});
+
+test("open serializes concurrent requests over the shared page", async () => {
+  let running = 0;
+  let peak = 0;
+  const page = createFakePage({
+    goto: async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+    },
+  });
+  const session = new BrowserSession(async () => page);
+  const requests = [1, 2, 3].map(() => session.open("https://example.com"));
+  const results = await Promise.all(requests);
+  // Interleaved requests would share one page and step on each other's refs; the queue keeps them apart.
+  assert.equal(peak, 1);
+  assert.ok(results.every((result) => result.ok));
+});
+
+test("open truncates a Playwright call log out of the error message", async () => {
+  const failure = new Error("element is not visible\nCall log:\n  - waiting for locator(\"a\")");
+  const session = new BrowserSession(async () => createFakePage({ gotoError: failure }));
+  const result = await session.open("https://example.com");
+  assert.equal(result.error, "open failed: element is not visible");
+});
+
+test("normalizeKey speaks the key names a model and a user write", () => {
+  assert.equal(normalizeKey("Alt+Left"), "Alt+ArrowLeft");
+  assert.equal(normalizeKey("Ctrl+R"), "Control+R");
+  assert.equal(normalizeKey("ctrl+shift+tab"), "Control+Shift+Tab");
+  assert.equal(normalizeKey("Esc"), "Escape");
+  assert.equal(normalizeKey("Return"), "Enter");
+  assert.equal(normalizeKey("Cmd+K"), "Meta+K");
+  assert.equal(normalizeKey("f5"), "F5");
+  assert.equal(normalizeKey("Enter"), "Enter");
+  assert.equal(normalizeKey("a"), "a");
+  assert.equal(normalizeKey("+"), "+");
+  assert.equal(normalizeKey("  "), "");
+});
+
+test("observe markdown returns the live page text", async () => {
+  const page = createFakePage({
+    html: "<html><head><title>Doc</title></head><body><article><h1>Heading</h1><p>readable body text that is long enough to keep</p></article></body></html>",
+  });
+  const session = new BrowserSession(async () => page);
+  const result = await session.observe("markdown");
+  assert.equal(result.ok, true);
+  assert.ok(result.markdown.includes("readable body text"));
+  assert.equal(result.snapshot, "");
+});
+
+test("open leaves markdown empty", async () => {
+  const session = new BrowserSession(async () => createFakePage());
+  const result = await session.open("https://example.com");
+  assert.equal(result.markdown, "");
+});

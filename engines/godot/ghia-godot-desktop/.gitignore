@@ -1,0 +1,27 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local caches (downloaded Godot binaries, export templates, refdocs)
+.cache/
+*.log
+
+# Godot project artifacts in the test fixture
+test/fixture/.godot/
+test/fixture/export/
+
+# Desktop (Tauri) build output
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/resources/server.cjs
+desktop/src-tauri/resources/scripts/
+desktop/src-tauri/gen/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Godot-generated per-resource metadata in the test fixture
+test/fixture/**/*.uid
+test/fixture/**/*.import

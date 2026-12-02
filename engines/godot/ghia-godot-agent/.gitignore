@@ -1,0 +1,179 @@
+# Node.js web project
+web/node_modules/
+web/dist/
+web/build/
+web/coverage/
+web/.cache/
+web/.npm/
+.cloakbrowser/
+.camoufox/
+.user_data/
+.app_data/
+web/.eslintcache
+web/*.tsbuildinfo
+web/.env
+web/.env.*
+!web/.env.example
+web/mcp.json
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python bytecode (written next to skill and build scripts that import their siblings)
+__pycache__/
+*.pyc
+
+# godot-cpp build intermediates (shared libraries under cpp/bin/ are kept)
+cpp/**/*.obj
+cpp/**/*.os
+cpp/**/*.o
+cpp/**/*.a
+cpp/**/*.lib
+cpp/**/*.exp
+cpp/**/*.ilk
+cpp/**/*.pdb
+cpp/.sconsign.dblite
+cpp/.sconsign.dblite.*
+# Godot GDExtension hot-reload temp copies (e.g. ~gai_cpp.windows....dll)
+cpp/bin/**/~*
+
+# Godot 4+ specific ignores
+.godot/**
+!.godot/extension_list.cfg
+.nomedia
+
+# Godot-specific ignores
+.import/
+export.cfg
+export_credentials.cfg
+
+# Temporary files and directories
+*.tmp
+*.tmp.*
+*.temp
+*.temp.*
+.tmp*/
+tmp*/
+.temp*/
+temp*/
+*~
+~$*
+*.crdownload
+*.part
+*.partial
+*.download
+*.incomplete
+*.retry
+*.pid
+*.pid.lock
+*.stackdump
+*.dmp
+*.crash
+*.log
+*.cache
+*.cache.*
+._*
+
+# Local Python, notebook, and test caches
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyright/
+.pytype/
+.hypothesis/
+.tox/
+.nox/
+.ipynb_checkpoints/
+htmlcov/
+.coverage
+.coverage.*
+
+# Local editor, JavaScript, and build-tool caches
+.history/
+.eslintcache
+.stylelintcache
+.parcel-cache/
+.turbo/
+.nx/
+.vite/
+.rollup.cache/
+.webpack/
+.swc/
+
+# Imported translations (automatically generated from CSV files)
+*.translation
+
+# Mono-specific ignores
+.mono/
+data_*/
+mono_crash.*.json
+
+
+
+# Editor directories and files
+.idea
+.vscode
+.vs
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.slnx
+
+# OS and patch leftovers
+.DS_Store
+Thumbs.db
+desktop.ini
+*.bak
+*.orig
+*.rej
+*.sw?
+
+# =============================================================================
+# AI tool state, local dependencies, and vector-store caches
+# =============================================================================
+# Agent memory is per-machine user data: written from MemoryTemplate on first run, never shipped.
+.memory/
+.gai/
+.gai2/
+.gai_temp/
+.dependency/
+.cursor/
+.codex/
+.claude/
+.claude-code/
+.claude-flow/
+.continue/
+.aider/
+.aider.input.history
+.aider.chat.history.md
+.aider.tags.cache*
+.gemini/
+.gemini-cli/
+.copilot/
+.github/copilot/
+.cody/
+.codeium/
+.tabnine/
+.windsurf/
+.augment/
+.avante/
+.cline/
+.roo/
+.roo-code/
+.kilocode/
+.qodo/
+.qoder/
+.opencode/
+.goose/
+.droid/
+.amazonq/
+.autogen/
+.crewai/
+.dspy_cache/
+.llm_cache/
+.langchain_cache/
+.chroma/
+.lancedb/

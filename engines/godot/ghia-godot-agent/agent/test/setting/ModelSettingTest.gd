@@ -1,0 +1,56 @@
+extends RefCounted
+
+
+static func config_deserialization_test() -> void:
+	var stored := ModelSetting.ApiConfig.new()
+	stored.profiles.append(ModelSetting.ApiModelProfile.new("model-a", "https://a.example.com/chat", "token-a"))
+	stored.profiles.append(ModelSetting.ApiModelProfile.new("model-b", "https://b.example.com/chat", "token-b"))
+	stored.active_model = "model-b"
+	stored.reasoning_effort = "max"
+	var loaded: ModelSetting.ApiConfig = JsonUtils.json_to_object(JsonUtils.object_to_json(stored), ModelSetting.ApiConfig)
+	assert(loaded != null)
+	assert(loaded.profiles.size() == 2)
+	assert(loaded.active_model == "model-b")
+	assert(loaded.reasoning_effort == "max")
+	assert(loaded.profiles[1].api_token == "token-b")
+	pass
+
+
+static func default_config_has_default_model_test() -> void:
+	var created := ModelSetting.create_default_config()
+	assert(not created.profiles.is_empty())
+	assert(created.profiles[0].model == ModelSetting.DEFAULT_MODEL)
+	assert(created.profiles[0].api_url == ModelSetting.DEFAULT_API_URL)
+	assert(created.active_model == ModelSetting.DEFAULT_MODEL)
+	assert(created.reasoning_effort == ModelSetting.DEFAULT_REASONING_EFFORT)
+	pass
+
+
+static func default_config_imports_environment_profiles_test() -> void:
+	var previous_token := OS.get_environment("DASHSCOPE_API_KEY")
+	OS.set_environment("DASHSCOPE_API_KEY", "dashscope-test-token")
+	var created := ModelSetting.create_default_config()
+	if previous_token.is_empty():
+		OS.unset_environment("DASHSCOPE_API_KEY")
+	else:
+		OS.set_environment("DASHSCOPE_API_KEY", previous_token)
+	var qwen_profile: ModelSetting.ApiModelProfile = null
+	for profile in created.profiles:
+		if profile.model == "qwen-plus":
+			qwen_profile = profile
+			break
+	assert(qwen_profile != null)
+	assert(qwen_profile.api_token == "dashscope-test-token")
+	pass
+
+
+static func official_deepseek_profile_test() -> void:
+	assert(ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"deepseek-chat", "https://api.deepseek.com/chat/completions", "token")))
+	assert(ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"DeepSeek-R1", "https://API.DEEPSEEK.COM/v1/chat/completions", "token")))
+	assert(not ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"deepseek/deepseek-r1", "https://openrouter.ai/api/v1/chat/completions", "token")))
+	assert(not ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"qwen-plus", "https://api.deepseek.com/chat/completions", "token")))
+	pass
