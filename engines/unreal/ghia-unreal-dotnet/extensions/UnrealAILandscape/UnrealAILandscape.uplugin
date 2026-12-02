@@ -1,0 +1,34 @@
+{
+  "FileVersion": 3,
+  "Version": 4,
+  "VersionName": "0.3.0",
+  "FriendlyName": "Unreal AI Landscape",
+  "Description": "RQL module for Unreal's Landscape and Water systems: create, sculpt and paint landscapes; create oceans, lakes and rivers; query landscapes (sections, paint layers), water bodies and water zones. An AI Game Developer (Unreal-MCP) extension: an IUnrealMcpRqlModule that agents use through rql-query / rql-mutate / rql-schema.",
+  "Category": "AI",
+  "CreatedBy": "IvanMurzak/Unreal-AI-Landscape",
+  "CreatedByURL": "https://github.com/IvanMurzak/Unreal-AI-Landscape",
+  "DocsURL": "https://github.com/IvanMurzak/Unreal-MCP/blob/main/docs/EXTENSIONS.md",
+  "MarketplaceURL": "",
+  "SupportURL": "https://github.com/IvanMurzak/Unreal-MCP/issues",
+  "CanContainContent": false,
+  "IsBetaVersion": false,
+  "IsExperimentalVersion": false,
+  "Installed": false,
+  "Modules": [
+    {
+      "Name": "UnrealAILandscape",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
+    }
+  ],
+  "Plugins": [
+    {
+      "Name": "UnrealMCP",
+      "Enabled": true
+    },
+    {
+      "Name": "Water",
+      "Enabled": true
+    }
+  ]
+}

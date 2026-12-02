@@ -1,0 +1,10 @@
+{
+  "description": "the authoring operations (SetNodeSetting, BindParameter) among the operations",
+  "tool": "rql-schema",
+  "input": {
+    "type": "PCGOperations"
+  },
+  "assert": {
+    "pattern": "SetNodeSetting.*BindParameter|BindParameter.*SetNodeSetting"
+  }
+}

@@ -1,0 +1,220 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>com.IvanMurzak.Unreal.MCP.Bridge</RootNamespace>
+    <AssemblyName>unreal-mcp-bridge</AssemblyName>
+    <Version>0.39.1</Version>
+    <Authors>Ivan Murzak</Authors>
+    <Company>Ivan Murzak</Company>
+    <Copyright>Copyright © 2026 Ivan Murzak</Copyright>
+    <Description>Unreal MCP Bridge — the .NET sidecar the UnrealMCP editor plugin spawns. Hosts the McpPlugin SignalR client and relays IPC tool calls to the Unreal Editor (plugin listens on localhost TCP; this sidecar dials).</Description>
+    <RepositoryUrl>https://github.com/IvanMurzak/Unreal-MCP</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/IvanMurzak/Unreal-MCP</PackageProjectUrl>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!--
+    Self-contained, single-file publish per RID (docs/ARCHITECTURE.md §6 BUNDLE model, issue #45).
+    The end user installs NO .NET SDK/runtime — the published binary carries the runtime inside it.
+    Self-containment is driven by the publish flags in bridge/publish.py
+    (-r <rid> with self-contained + PublishSingleFile). The properties below are a defensive default
+    so a flagless `dotnet publish -r <rid>` still produces a self-contained single file.
+
+    They are GUARDED on a non-empty RuntimeIdentifier so that a plain `dotnet build` / `dotnet test`
+    (no -r) stays framework-dependent and writes the flat `bin/<cfg>/net10.0/unreal-mcp-bridge.exe`
+    that the inner-dev-loop + live-e2e harness (UNREAL_MCP_BRIDGE_PATH, test.md Suite 7) point at.
+    They engage ONLY when a RID is supplied — i.e. only on the per-RID publish that builds the bundle.
+
+    Trimming is deliberately OFF — McpPlugin + SignalR resolve types by reflection at
+    runtime; the trimmer's static analysis cannot see those paths and would silently drop types,
+    yielding runtime MissingMethod/TypeLoad failures that do NOT surface at publish time. Do NOT add
+    a PublishTrimmed=true property. ReadyToRun is likewise skipped (makes output RID-native,
+    breaking cross-build of osx/linux from one host).
+  -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+  </PropertyGroup>
+
+  <!--
+    Release publishes drop debug symbols so the bundled binary ships no .pdb (size + cleanliness).
+    Scoped to a real RID publish so a plain Release build keeps its symbols.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <!--
+    Reused NuGet pins — normally owned by the upstream release pipelines and kept in lockstep
+    with Godot-MCP (Godot-MCP.csproj), except where a ⚠ DEVIATION entry below records an owner-approved
+    early adoption. Current: McpPlugin 9.0.1 + Rql 0.6.1.
+    The MCP/reflection stack is NOT forked. Historical context: the 6.8.0 bump consumed the new
+    shared engine-agnostic com.IvanMurzak.McpPlugin.AgentConfig module (the AI-agent configurators
+    + the AgentConfiguratorDescription UI-DTO) so the sidecar hosts the AI-agent configuration
+    service instead of the duplicated C++ Agents/ implementation. 6.9.0 carried the AgentConfig
+    parity fix (Kilo/Zoo: disabled=false + HTTP type="streamable-http") plus the
+    AgentConfiguratorDescription DTO extension — ConfigurationItemKind.Link + ConfigurationItem.Url
+    (clickable open-URL items), the ConfiguratorStatus tri-state (NotConfigured/Configured/
+    ReconfigureNeeded) on a Status field, and a Links collection (with a prepended "Reconfiguration
+    Required" Alert when stale). 6.10.0 extends AgentConfiguratorDescription.Sections further
+    (per-agent "Troubleshooting" sections + the Custom agent's Docker command), all via the generic
+    Sections passthrough in AgentConfigService.Describe. 6.11.0 was a minor bump keeping ReflectorNet
+    5.3.1.
+    ⚠ DEVIATION (mcp-authorize f1, PR 1/~6 — maintainer-authorized dependency-freshness bump, per the
+    PIPELINE.md "Freshness-bump carve-out"): 6.11.0 -> 7.0.0 is the breaking-major adoption
+    of the mcp-authorize connection layer. In 7.0 ConnectionConfig's static bearer becomes a credential
+    PROVIDER (the migrated call sites live in Host/SidecarHost.cs); this PR migrates the existing
+    static-token flow onto that new API shape, behavior-preserving, with NO new auth features (RFC 8628
+    device flow, machine credential store, etc. land in later PRs). 7.0.0
+    transitively requires ReflectorNet >= 5.3.2, so its explicit pin advances 5.3.1 -> 5.3.2 in the
+    same bump (NU1605 downgrade otherwise). Both versions are published on nuget.org. The Godot-MCP
+    lockstep is temporarily broken until the sibling Godot adoption PR lands.
+    ⚠ DEVIATION (mcp-authorize g5/g6, maintainer-authorized dependency-freshness bump, per the
+    PIPELINE.md "Freshness-bump carve-out"): 7.0.0 -> 7.1.0 is the additive minor that publishes the
+    shared com.IvanMurzak.McpPlugin.ServerLaunch.ServerLaunchArguments builder (the new none/oauth/token
+    launch-arg logic) + the Consts.MCP.Server.AuthOption { none, oauth, token } enum the g6 consolidation
+    delegates to (the sidecar calls ServerLaunchArguments.BuildCommandLine so the C++ editor no longer
+    duplicates arg-building). Published on nuget.org; ReflectorNet stays 5.3.2 (7.1.0 keeps that floor).
+    ⚠ DEVIATION (mcp-authorize i6, maintainer-authorized dependency-freshness bump, per the
+    PIPELINE.md "Freshness-bump carve-out"): 7.1.0 -> 7.1.1 is the patch that carries the i1 BUG-A
+    token-mode validator fix. Published on nuget.org; ReflectorNet stays 5.3.2 (7.1.1 keeps that floor).
+    ReflectorNet 5.3.2 -> 5.3.3: McpPlugin 7.5.1 raises its transitive ReflectorNet floor to >= 5.3.3,
+    so this explicit pin has to advance BEFORE the McpPlugin bump can restore (NU1605 package-downgrade
+    otherwise). Landed on its own so the release cascade can retry the McpPlugin bump; the McpPlugin pin
+    above is still 7.5.0 and remains the release pipeline's to move.
+    McpPlugin 7.5.0 -> 7.5.1: the downstream bump the entry above was preparing for, now landed. Patch
+    release from MCP-Plugin-dotnet; its raised transitive ReflectorNet floor (>= 5.3.3) is already
+    satisfied by the explicit ReflectorNet pin, so restore is clean (no NU1605).
+    McpPlugin 8.1.0 -> 8.3.0 (oauth-client-error-hygiene r3): carries the a1-a3 OAuth error-hygiene
+    wave — 401/refresher terminal-failure classification, the dead-credential-family memo (new public
+    SignInRequiredReason + optional recheck-period ctor), and the ConnectionCredentialCoordinator
+    stop/resume seam (new public additive ConnectionAttemptResult enum) — ending the unbounded
+    dead-credential reconnect flood. The sidecar's existing SignInRequired status emit pairs with the
+    UE-side D4 consumer (#285) shipped in this same release. ReflectorNet floor stays 5.4.0 (8.3.0
+    keeps it), so the explicit pin is unchanged.
+    ⚠ DEVIATION (RQL data layer, docs/rql.md — one-time owner-approved exception to "pins are train-owned"):
+    McpPlugin 8.7.1 -> 8.8.1 (the release Unity-MCP 1.0 adopted RQL on; ReflectorNet floor stays 5.4.2) and the new
+    com.IvanMurzak.Rql 0.1.1 (RQL parser + contracts + agent format, PolyForm Shield 1.0.0): the sidecar parses the
+    rql-query / rql-mutate text into QueryPlans for the C++ executor and renders the results.
+    ⚠ DEVIATION (owner-approved, outside the train; Godot-MCP keeps its train-owned pin until the next train):
+    McpPlugin 8.8.1 -> 8.9.0 adopts the shared Custom+oauth loopback rule
+    (CustomOAuthCredentialPolicy / HostScope, replacing the bridge's local copy) and the consumer-supplied
+    ConnectionConfig.ConnectionErrorHint (no more Unity-worded hint after SignalR errors). ReflectorNet floor stays 5.4.2.
+    ⚠ DEVIATION (owner-approved, outside the train; Godot-MCP keeps its train-owned pin until the next train):
+    McpPlugin 8.9.0 -> 8.11.0 (MCP-Plugin-dotnet #266): the plugin side answers a re-sent tool call (same request id,
+    still running or finished within 5 min) with the first run's result instead of running it again, and the
+    tool-timeout server arg name (Consts.MCP.Server.Args.ToolTimeout) the sidecar appends to local-server launch args.
+    ReflectorNet floor stays 5.4.2.
+    ⚠ DEVIATION (owner-approved, outside the train; Godot-MCP keeps its train-owned pin until the next train):
+    McpPlugin 8.11.0 -> 8.11.1 + ReflectorNet 5.4.2 -> 5.5.0: ReflectorNet 5.5.0 recognizes the main thread by its
+    SynchronizationContext instead of managed thread id 1; McpPlugin 8.11.1 is the rebuild on it and raises its
+    transitive ReflectorNet floor to >= 5.5.0, so the explicit pin advances with it (NU1605 otherwise).
+    ⚠ DEVIATION (owner-approved RQL release, outside the train; Godot-MCP / Unity-MCP move with their own updates):
+    com.IvanMurzak.Rql 0.1.1 -> 0.2.0, together with the re-vendored C++ runtime (ThirdParty/RQL): the parser knows the
+    new functions, and AgentFormat prints display numbers and keeps emoji raw in quoted cells.
+    ⚠ TEMPORARY PRE-RELEASE PIN (owner rule: between test waves RQL is not released; plugins consume its main commit):
+    com.IvanMurzak.Rql 0.2.0 -> 0.3.0-dev.2877579, packed from RQL main 2877579 with RQL's own pack step (earlier 602ce7c, 7dd3b29,
+    c5fed20, 0f1bf94) (dotnet pack dotnet/Rql.Package -p:Version=0.3.0-dev.2877579) and committed under bridge/prerelease-packages/,
+    which bridge/Directory.Build.props adds as a restore source for the bridge and its tests (no nuget.config: the
+    repo-root one belongs to the chain feed). It matches the re-vendored C++ runtime (ThirdParty/RQL, same commit). At the cascade release:
+    set the published version here (done, see the Cascade release entry below); bridge/prerelease-packages/ and
+    bridge/Directory.Build.props go with the last pre-release pin.
+    ⚠ TEMPORARY PRE-RELEASE PIN (same owner rule, same feed): com.IvanMurzak.McpPlugin 8.13.1 -> 8.14.0-dev.36320da, the
+    MCP-Plugin-dotnet main 36320da packages GameDev-MCP-Server commits under its prerelease-packages/ (McpPlugin, .Common,
+    .Server, copied unchanged). It brings ConnectionConfig.ClientRole (the sidecar declares itself an editor, or a runtime
+    for a game's runtime-mode connection) and the server's tool-call error codes. ReflectorNet floor stays 5.5.0. At the
+    cascade release: set the published McpPlugin version here and drop its three packages from bridge/prerelease-packages/.
+    ⚠ TEMPORARY PRE-RELEASE PIN (same owner rule, same feed): 8.14.0-dev.36320da -> 8.14.0-dev.e8985d5 (MCP-Plugin-dotnet
+    #278, main e8985d5; the three packages copied unchanged from GameDev-MCP-Server main 7befeeb prerelease-packages/). It
+    renames the per-tool flag Enabled -> Visible (IRunTool.Visible, IToolManager.SetToolVisible / VisibleToolsCount; the old
+    names stay [Obsolete] aliases): the flag only decides whether a tool is listed in tools/list, tools/call still runs it.
+    ⚠ TEMPORARY PRE-RELEASE PIN (same owner rule, same feed): com.IvanMurzak.Rql 0.3.0-dev.2877579 -> 0.3.0-dev.2f4e263 -> 0.3.0-dev.aacfbba -> 0.3.0-dev.544a247 -> 0.3.0-dev.3602d6a (RQL
+    main 2f4e263: literal kinds, vector functions and list arithmetic, key warnings, misspelt-parameter hints; main aacfbba: the
+    resolve_subtype hook for $type and host rule examples; main 544a247: trigonometry, $count, the grid rule example
+    owning its range; main 3602d6a: misspelt $type suggestions, list coercion), packed
+    the same way and matching the re-vendored C++ runtime. McpPlugin 8.14.0-dev.e8985d5 -> 8.14.0-dev.42786f9
+    (MCP-Plugin-dotnet #280: role-scoped tools, NotExecuted re-send, nullable parameters optional) together with
+    ReflectorNet 5.5.0 -> 5.5.1-dev.ec3702e (ReflectorNet #115), which that McpPlugin build depends on: the four packages
+    are copied unchanged from GameDev-MCP-Server main prerelease-packages/. At the cascade release: set the published
+    ReflectorNet version here and drop its package from bridge/prerelease-packages/ too.
+    Cascade release: com.IvanMurzak.Rql 0.3.0-dev.3602d6a -> 0.3.0 (RQL c254c32; cpp/ unchanged since 3602d6a,
+    ThirdParty/RQL re-vendored). Its package left prerelease-packages/; the feed stays for McpPlugin / ReflectorNet.
+    Cascade release (train t-2026-10-30-03): McpPlugin 8.14.0-dev.42786f9 -> 8.14.0 and ReflectorNet 5.5.1-dev.ec3702e
+    -> 5.5.1, both published; bridge/prerelease-packages/ and bridge/Directory.Build.props are gone.
+    McpPlugin 8.14.0 -> 8.15.0 (published): an [AiTool] (RunTool) tool that throws on the request's content answers
+    the server's direct endpoint with HTTP 422 instead of 500; framework faults stay 500. The bridge's ProxyTool /
+    SkillGenerateTool build their own responses, so nothing changes at runtime here.
+    ⚠ DEVIATION (owner-requested fix, outside the train; Godot-MCP / Unity-MCP adopt it in their own fixes):
+    McpPlugin 8.15.0 -> 8.17.0 (MCP-Plugin-dotnet #288). 8.17.0: AiAgentConfigurator.SupportsTransport (Claude
+    Desktop is stdio-only; Describe returns one "Transport Not Supported" alert and TransportSupported == false),
+    GetRestartNotice / AgentConfiguratorDescription.RestartNotice, and AgentConfiguratorSettings.NormalizeLocalHost
+    (the sidecar dials a port-less loopback Custom host on the project's local-server port). 8.16.0 only adds
+    ToolUnavailableException (HTTP 503) for [AiTool] tools, which the sidecar does not host. ReflectorNet stays 5.5.1.
+    McpPlugin 8.17.0 -> 8.18.0 (MCP-Plugin-dotnet #289, same fix): AgentSetupKind (ConfigFile / Manual / Unsupported)
+    via AiAgentConfigurator.GetSetupKind; Claude Desktop in Cloud mode is Manual, its description is the steps to add
+    the project's Cloud URL as a Claude custom connector. TransportSupported is now SetupKind == ConfigFile.
+    ⚠ DEVIATION (owner-approved DEV-313, outside the train; Godot-MCP / Unity-MCP adopt it in their own tasks):
+    McpPlugin 8.25.5 -> 8.26.0 (MCP-Plugin-dotnet #337): per-kind SKILL.md metadata (ConnectionConfig.ToolSkillMetadata /
+    StandaloneSkillMetadata, SkillFileGenerator.MergeMetadata). SidecarHost marks tool pages `ai-game-dev: exclude` and
+    standalone skills `ai-game-dev: include`. ReflectorNet stays 5.6.1.
+    Cascade release: McpPlugin 8.26.1 -> 9.0.0, Rql 0.5.0 -> 0.6.0 (DEV-339). Since 9.0.0 com.IvanMurzak.ReflectorNet is no
+    longer a dependency: what the sidecar uses of it (Reflector) is part of McpPlugin.Common, in its old namespaces.
+  -->
+  <!--
+    Local-LIB dev toggle (auth-fixes f1b — parity with the GameDev-MCP-Server + Unity/Godot
+    `UseLocalMcpPlugin` pattern). Build with `-p:UseLocalMcpPlugin=true` to reference the
+    MCP-Plugin-dotnet SOURCE (checked out as a sibling submodule in the `software`
+    workspace under `shared/`) instead of the published NuGet packages. This lets the sidecar compile
+    against UNPUBLISHED McpPlugin primitives — e.g. the dual-hash transition landed in
+    MCP-Plugin-dotnet #165 (`ProjectIdentity.DeriveProjectPathHashV2` +
+    `ConnectionInstanceMetadata.ProjectPathHashLegacy`) — BEFORE they ship on NuGet.
+
+    It DEFAULTS OFF: a plain `dotnet build` / `dotnet test` — and ALL CI — stays on the NuGet pins
+    below, so the switch NEVER affects the shipped binary or the PR gate. The NuGet pins advance to a
+    version carrying those primitives in the release wave (k3/R1), after which the switch is a pure
+    dev convenience. Override the source location with `-p:McpPluginRepoPath=<path>`;
+    the committed default is workspace-RELATIVE (never a machine-absolute path), and is used ONLY
+    when the switch is on.
+  -->
+  <PropertyGroup>
+    <UseLocalMcpPlugin Condition="'$(UseLocalMcpPlugin)' == ''">false</UseLocalMcpPlugin>
+    <McpPluginRepoPath Condition="'$(McpPluginRepoPath)' == ''">$(MSBuildThisFileDirectory)../../../../../shared/MCP-Plugin-dotnet</McpPluginRepoPath>
+  </PropertyGroup>
+
+  <!--
+    The local-LIB build defines USE_LOCAL_MCP_PLUGIN so source can `#if`-gate calls to primitives that
+    exist ONLY in the source LIB (not yet on the NuGet pin) — the default build compiles the
+    NuGet-only path, keeping CI green.
+  -->
+  <PropertyGroup Condition="'$(UseLocalMcpPlugin)' == 'true'">
+    <DefineConstants>$(DefineConstants);USE_LOCAL_MCP_PLUGIN</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UseLocalMcpPlugin)' != 'true'">
+    <PackageReference Include="com.IvanMurzak.McpPlugin" Version="9.0.1" />
+  </ItemGroup>
+
+  <!--
+    RQL (docs/rql.md): Rql.Parser turns the agent's query text into the canonical QueryPlan the C++ runtime executes
+    (RQL ADR-0003: no text parser in C++); Rql.Execution's AgentFormat renders the C++ QueryResult JSON as compact rows.
+    Referenced in both build modes (the local-LIB toggle only swaps McpPlugin).
+  -->
+  <ItemGroup>
+    <PackageReference Include="com.IvanMurzak.Rql" Version="0.6.1" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseLocalMcpPlugin)' == 'true'">
+    <ProjectReference Include="$(McpPluginRepoPath)/McpPlugin/McpPlugin.csproj" />
+  </ItemGroup>
+
+  <!-- The xUnit suite exercises a couple of internal helpers (e.g. ProxyTool.CalculateTokenCount). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unreal-MCP-Bridge.Tests" />
+  </ItemGroup>
+
+</Project>

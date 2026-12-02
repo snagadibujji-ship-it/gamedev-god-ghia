@@ -1,0 +1,10 @@
+{
+  "description": "the water bodies and the zone removed again (the island next, with its streaming proxies)",
+  "tool": "rql-mutate",
+  "input": {
+    "query": "actors | where Label == \"E2ERiver\" or Label == \"E2EOcean\" or $ is WaterZone | call Destroy()"
+  },
+  "assert": {
+    "pattern": "(?=.*WaterBodyOcean#\\d+\\|null)(?=.*WaterBodyRiver#\\d+\\|null)"
+  }
+}

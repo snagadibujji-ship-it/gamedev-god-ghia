@@ -1,0 +1,10 @@
+{
+  "description": "EnableCollision among the niagara operations",
+  "tool": "rql-schema",
+  "input": {
+    "type": "NiagaraOperations"
+  },
+  "assert": {
+    "pattern": "EnableCollision"
+  }
+}

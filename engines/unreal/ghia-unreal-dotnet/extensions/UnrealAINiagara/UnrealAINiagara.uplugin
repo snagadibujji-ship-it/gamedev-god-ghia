@@ -1,0 +1,38 @@
+{
+  "FileVersion": 3,
+  "Version": 4,
+  "VersionName": "0.3.0",
+  "FriendlyName": "Unreal AI Niagara",
+  "Description": "RQL module for Unreal's Niagara VFX system: create systems from templates (Niagara Fluids included), set emitters, modules and inputs, add scene collision, compile and place effects. An AI Game Developer (Unreal-MCP) extension: an IUnrealMcpRqlModule that agents use through rql-query / rql-mutate / rql-schema.",
+  "Category": "AI",
+  "CreatedBy": "IvanMurzak/Unreal-AI-Niagara",
+  "CreatedByURL": "https://github.com/IvanMurzak/Unreal-AI-Niagara",
+  "DocsURL": "https://github.com/IvanMurzak/Unreal-MCP/blob/main/docs/EXTENSIONS.md",
+  "MarketplaceURL": "",
+  "SupportURL": "https://github.com/IvanMurzak/Unreal-MCP/issues",
+  "CanContainContent": false,
+  "IsBetaVersion": false,
+  "IsExperimentalVersion": false,
+  "Installed": false,
+  "Modules": [
+    {
+      "Name": "UnrealAINiagara",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
+    }
+  ],
+  "Plugins": [
+    {
+      "Name": "UnrealMCP",
+      "Enabled": true
+    },
+    {
+      "Name": "Niagara",
+      "Enabled": true
+    },
+    {
+      "Name": "ChaosNiagara",
+      "Enabled": true
+    }
+  ]
+}

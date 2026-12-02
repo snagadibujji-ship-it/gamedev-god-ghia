@@ -1,0 +1,10 @@
+{
+  "description": "the authoring and wiring operations among the Enhanced Input operations",
+  "tool": "rql-schema",
+  "input": {
+    "type": "EnhancedInputOperations"
+  },
+  "assert": {
+    "pattern": "^(?=.*SetActionTriggers\\()(?=.*SetMappingTriggers\\()(?=.*SetPlayerMappable\\()(?=.*EnableUserSettings\\()(?=.*BindAction\\()(?=.*BindActionToggle\\()(?=.*AddMappingContextOnPossess\\()(?=.*RemoveMappingContextOnEvent\\()"
+  }
+}

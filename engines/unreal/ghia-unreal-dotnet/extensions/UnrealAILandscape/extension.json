@@ -1,0 +1,15 @@
+{
+  "extensionId": "com.ivanmurzak.unreal-ai-landscape",
+  "name": "Landscape Tools",
+  "description": "RQL module for Unreal's Landscape and Water systems: create, sculpt and paint landscapes; create oceans, lakes and rivers; query landscapes (sections, paint layers), water bodies and water zones.",
+  "pluginName": "UnrealAILandscape",
+  "repo": "IvanMurzak/Unreal-MCP",
+  "version": "0.3.0",
+  "minCoreVersion": "0.34.0",
+  "minEngineVersion": "5.7",
+  "enginePlugins": [
+    "Water"
+  ],
+  "tools": [],
+  "_comment": "Install-catalog metadata (one unreal-mcp-cli ExtensionDescriptor). 'version' is the .uplugin VersionName; change both with `python scripts/extension_release.py bump --plugin <Plugin> --version <x.y.z>`. 'tools' is empty: the extension adds an RQL module (docs/rql.md), not MCP tools. 'minCoreVersion' is the lowest supported Unreal-MCP core; 'enginePlugins' are the engine plugins the installer enables."
+}

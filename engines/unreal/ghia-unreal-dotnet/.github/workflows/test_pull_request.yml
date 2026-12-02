@@ -1,0 +1,526 @@
+# ┌──────────────────────────────────────────────────────────────────┐
+# │  Author: Ivan Murzak (https://github.com/IvanMurzak)             │
+# │  Repository: GitHub (https://github.com/IvanMurzak/Unreal-MCP)   │
+# │  Copyright (c) 2026 Ivan Murzak                                  │
+# │  Licensed under the Apache License, Version 2.0.                 │
+# │  See the LICENSE file in the project root for more information.  │
+# └──────────────────────────────────────────────────────────────────┘
+
+# Pull-request CI aggregator (Unity-MCP / Godot-MCP parity, adapted for the UE
+# three-leg mono-repo — docs/ARCHITECTURE.md §9.3/§9.4). Fans out with fail-fast
+# disabled so every leg reports independently:
+#   (a) bridge  — dotnet build + xUnit on hosted ubuntu-latest + windows-latest
+#   (b) cli     — unreal-mcp-cli node 22/24/26 tests via the reusable test_cli.yml
+#   (c) plugin  — UE 5.5–5.8 BuildPlugin + Automation specs (UnrealMcp. filter) on a
+#                 SELF-HOSTED runner of any OS (Windows, macOS, Linux) labelled
+#                 `unreal-<major>-<minor>` (e.g. `unreal-5-8`)
+#   (d) connection-smoke — live relay round-trip (client -> gamedev-mcp-server ->
+#                 sidecar -> plugin -> editor -> tool), self-hosted, gated on a
+#                 SEPARATE dormant `vars.UNREAL_SMOKE_READY` (owner-enabled after a
+#                 one-time runner validation; see the job + docs/RELEASING.md). It also
+#                 RECORDS the editor tool contract (T2 chain fixture): the smoke's raw
+#                 MCP dump is canonicalised + diffed against tests/chain-fixtures/<ue>/
+#                 tools.jsonl by the vendored .github/scripts/chain_fixture.py
+#                 (MCP-Plugin-dotnet scripts/chain_fixture.py — edit there, re-vendor).
+#
+# (There is no server leg: the MCP server lives in the shared
+# IvanMurzak/GameDev-MCP-Server repo and is tested/released there. Leg (d) pulls
+# the public server release at runtime; it does not build the server here.)
+#
+# Machine-wide UE lock (#293): the self-hosted UE jobs (c) and (d) each hold one lock shared by
+# EVERY UE job on the machine (PR runs, chain dispatches of any chain lock, release legs), taken by
+# `scripts/ue_machine_lock.py` around their UE steps — see docs/RELEASING.md
+# "Machine-wide UE lock". The run-level `concurrency:` below is unchanged and does not do this.
+#
+# Self-hosted runner is NEVER red-by-absence: job (c) is gated on the repository
+# variable `vars.UNREAL_RUNNER_READY == 'true'`. While that variable is unset
+# (no runner registered), job (c) is SKIPPED — a skipped job does not fail the
+# PR, and the hosted legs (a)/(b) still give full PR signal. Once the owner
+# registers the runner they set the variable to `true` (see docs/RELEASING.md)
+# and the plugin leg becomes a live required-when-available check. Each self-hosted
+# job asks for the engine-versioned label of the engine it uses (`unreal-5-8` for
+# UE 5.8), so it only lands on a runner machine that has that engine installed.
+#
+# Chain leg (node `unreal-mcp`, driven from ai-game-dev-software `.scripts/chain/`):
+# under `workflow_dispatch` the SAME jobs take the chain lock JSON (`lock`) and its
+# 8-hex hash (`lock_hash8`), and `.github/scripts/chain_feed.py` (VENDORED,
+# byte-identical to ai-game-dev-software `.scripts/chain/leg/chain_feed.py` — edit
+# there, re-vendor) self-builds the lower layers the lock pins and proves each job
+# consumed them. Per-job edge scope, passed identically to `apply` and `record`:
+#   bridge            --edges nuget                        ReflectorNet + McpPlugin feed
+#   test-cli          --edges npm                          cli-core tarball (test_cli.yml)
+#   plugin            --edges none                         C++ consumes nothing: sha assertion + record
+#   connection-smoke  --edges nuget --edges server-binary  bridge feed + the self-built
+#                                                          server as UNREAL_MCP_SERVER_PATH
+# `.github/scripts/chain_leg_checks.py` (repo-owned, NOT vendored) adds the pin-drift
+# warning and the xUnit-project identity proof. The self-hosted jobs have no Python on
+# PATH, so they link UE's bundled Python to an absolute, space-free CHAIN_PY under
+# RUNNER_TEMP (the hardened script's contract: never a bare name). On every other run
+# each chain step logs
+# "chain: no lock (ordinary run)" and exits 0, or is skipped.
+name: test-pull-request
+
+on:
+  workflow_dispatch:
+    inputs:
+      lock:
+        description: the chain lock JSON (<= 60000 characters)
+        required: true
+        type: string
+      lock_hash8:
+        description: first 8 hex characters of the lock hash
+        required: true
+        type: string
+  pull_request:
+    # `chain-testing` is the chain-testing integration branch: without it a PR into
+    # that branch would get no CI at all.
+    branches: [main, chain-testing]
+    types: [opened, synchronize, reopened]
+
+# Empty on ordinary runs => GitHub's default title. The chain dispatcher captures a
+# dispatched run by this exact title + headSha.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('chain {0} unreal-mcp', inputs.lock_hash8) || '' }}
+
+# Least-privilege: PR test jobs only read the checked-out source.
+permissions:
+  contents: read
+
+# Empty on every event but workflow_dispatch (`inputs` is empty there).
+env:
+  CHAIN_LOCK: ${{ inputs.lock }}
+  CHAIN_LOCK_HASH8: ${{ inputs.lock_hash8 }}
+
+# Ordinary runs (unchanged): auto-cancel superseded runs when a new commit is pushed
+# to the same PR so intermediate pushes don't pile up runner time (§03-implement
+# push-early note). Dispatched chain runs: one group per lock with cancel-in-progress
+# off — cancelling a job on the self-hosted Unreal pool wedges the runner. Different
+# locks run independently and wait for a free runner; a re-dispatch of the SAME lock
+# waits for the running one (GitHub keeps at most one pending run per group and
+# replaces it, which is harmless: a pending run holds no runner).
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && format('chain-{0}-{1}', inputs.lock_hash8, github.workflow) || format('test-pr-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && true }}
+
+jobs:
+  # Is this pull request documentation only? Then the heavy legs skip and the PR stays green through
+  # this job's own check (no `paths-ignore`: a PR without a check reads as unproven to the release
+  # train). The rule and its path list live in .github/scripts/docs-only.mjs. A skipped gate (a
+  # dispatch, a `train/` label) or a failed one leaves `docs_only` empty, and the legs run, so every
+  # leg carries `!cancelled()`: without it the implicit success() would skip it after a skipped gate.
+  #
+  # RUNNER: hosted on purpose, unlike the self-hosted UE legs. It has no fork guard, so a fork PR's
+  # code must not reach the owner's machines from here. Only the test step can fail the job. It runs
+  # first, so its failure skips the classify step, `docs_only` stays empty and the legs run.
+  changes:
+    name: docs-only gate
+    if: github.event_name == 'pull_request' && !contains(format(' {0}', join(github.event.pull_request.labels.*.name, ' ')), ' train/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # above the steps' sum, so only a step's own timeout fires
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@v5
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 2 # the merge commit and both parents: docs-only.mjs diffs HEAD^1..HEAD
+          sparse-checkout: .github # the scripts and the workflow its test reads
+          persist-credentials: false
+      - name: Test the gate
+        if: steps.checkout.outcome == 'success'
+        timeout-minutes: 2
+        run: node --test .github/scripts/docs-only.test.mjs
+      - id: classify
+        continue-on-error: true
+        timeout-minutes: 1
+        run: node .github/scripts/docs-only.mjs
+
+  # (a) bridge — .NET 10 sidecar build + xUnit on BOTH hosted OSes (the sidecar
+  # ships per-RID binaries, so cross-OS test coverage matters). 0 errors / 0
+  # failures required.
+  bridge:
+    name: bridge build + xUnit (${{ matrix.os }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ${{ matrix.os }}
+    # A hang guard, not a budget.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      # Chain leg: resolve the interpreter once, then — under a lock — self-build
+      # ReflectorNet + McpPlugin into a local feed and force the bridge csproj's pins to
+      # the lock's exact ws versions BEFORE the first restore.
+      # Verbatim from `chain_feed.py print-fragment --node unreal-mcp`: each resolver RUNS a
+      # candidate and exports its absolute, space-free, forward-slashed sys.executable (never a
+      # bare name, never `py`).
+      - name: chain python (posix)
+        if: runner.os != 'Windows' && env.CHAIN_PY == ''
+        shell: bash
+        run: |
+          for c in python3 python; do
+            exe="$("$c" -c 'import sys, select, zlib, hashlib; sys.version_info >= (3, 9) or sys.exit(1); print(sys.executable.replace(chr(92), chr(47)))' 2>/dev/null)" || continue
+            case "$exe" in /*) ;; *) continue ;; esac
+            case "$exe" in *[[:space:]]*) continue ;; esac
+            [ -f "$exe" ] && [ -x "$exe" ] || continue
+            echo "CHAIN_PY=$exe" >> "$GITHUB_ENV"; exit 0
+          done
+          echo 'chain: no Python 3.9+ on PATH that runs and reports an absolute, space-free sys.executable (tried python3, python)' >&2; exit 2
+
+      - name: chain python (windows)
+        if: runner.os == 'Windows' && env.CHAIN_PY == ''
+        shell: pwsh
+        run: |
+          foreach ($c in 'python', 'python3') {
+            $cmd = Get-Command $c -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $cmd) { continue }
+            $global:LASTEXITCODE = $null
+            try { $out = & $cmd.Source -c 'import sys, select, zlib, hashlib; sys.version_info >= (3, 9) or sys.exit(1); print(sys.executable.replace(chr(92), chr(47)))' 2>$null } catch { continue }
+            if ($LASTEXITCODE -ne 0) { continue }
+            $exe = (@($out) -join ' ').Trim()
+            if ($exe -notmatch '^[A-Za-z]:/\S+\z' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
+            "CHAIN_PY=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8; exit 0
+          }
+          [Console]::Error.WriteLine('chain: no Python 3.9+ on PATH that runs and reports an absolute, space-free sys.executable (tried python, python3; never py)'); exit 2
+
+      - name: chain feed
+        id: chain
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_feed.py apply --node unreal-mcp --job bridge --edges nuget
+
+      - name: Restore
+        run: dotnet restore bridge/Unreal-MCP-Bridge.sln
+
+      - name: Build
+        run: dotnet build bridge/Unreal-MCP-Bridge.sln --configuration Debug --no-restore
+
+      - name: Test
+        run: dotnet test bridge/Unreal-MCP-Bridge.sln --configuration Debug --no-build --verbosity normal
+
+      # `record` proves only bridge/src (the RECIPES pin). The xUnit project restores on its
+      # own, so prove BOTH assets files resolved the lock's ws packages (exit 3 otherwise).
+      - name: chain identity (bridge + test project)
+        if: env.CHAIN_ACTIVE == '1'
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_leg_checks.py assets-identity --job bridge --edges nuget --project bridge/src/com.IvanMurzak.Unreal.MCP.Bridge.csproj --project bridge/tests/com.IvanMurzak.Unreal.MCP.Bridge.Tests.csproj
+
+      - name: chain pin drift
+        if: always() && env.CHAIN_ACTIVE == '1'
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_leg_checks.py pin-drift --job bridge --edges nuget
+
+      # Identity proof + per-job leg record: exit 3 on any failed proof => this job is RED
+      # even if its tests passed. `--job-status` makes a failed/cancelled job record red.
+      - name: chain leg record
+        id: chain_record
+        if: always()
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_feed.py record --node unreal-mcp --job bridge --edges nuget --job-status ${{ job.status }} "--warn=${{ env.CHAIN_PIN_DRIFT }}" --out chain-leg.json
+
+      - name: chain leg artifact
+        if: always() && steps.chain_record.outputs.artifact_name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.chain_record.outputs.artifact_name }}
+          path: chain-leg.json
+          # A few-KB JSON leg record; whoever dispatched the chain run collects it right after the run.
+          retention-days: 1
+
+  # (b) cli — unreal-mcp-cli node tests (Node 22, 24 & 26) via the reusable workflow.
+  # A reusable workflow does not inherit this workflow's `env`, so the chain lock is
+  # forwarded as inputs (both empty on an ordinary run).
+  test-cli:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    uses: ./.github/workflows/test_cli.yml
+    with:
+      lock: ${{ inputs.lock }}
+      lock_hash8: ${{ inputs.lock_hash8 }}
+
+  # (c) plugin — UE 5.5–5.8 BuildPlugin (also validates marketplace packaging) +
+  # Automation specs on the self-hosted runner. Gated on UNREAL_RUNNER_READY so
+  # it never reds a PR by runner absence (see header). The job parses the
+  # exported Automation index.json (NOT the editor exit code, which is
+  # unreliable for test failures — test.md Suite 3) and fails on any failed
+  # test or a missing report.
+  plugin:
+    name: plugin BuildPlugin + Automation (UE ${{ matrix.ue }})
+    # Gated on the runner being registered AND — for pull_request events — the PR
+    # originating from THIS repo, never a fork. A fork PR must never execute its
+    # checked-out code on the self-hosted runner (see docs/RELEASING.md). Manual
+    # dispatches (trusted) are unaffected by the fork clause.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && vars.UNREAL_RUNNER_READY == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    # PR-gating covers the same UE 5.5–5.8 set as release.yml: an API missing on an
+    # older engine (e.g. FUObjectItem::GetObject() before 5.6) must fail the PR, not
+    # the release. No max-parallel: all legs queue at once and whichever machine frees up first
+    # takes the next one. That needs ONE Unreal-MCP runner per machine (runner-manager
+    # max-capacity 1, matching the machine-wide UE lock), so a busy machine has no idle runner.
+    # fail-fast:false so one engine's failure never cancels the other legs.
+    # Engine-versioned runner label (unreal-5-8 for UE 5.8): the job only lands on a machine
+    # that has this engine installed. Expressions have no replace(), hence the lookup; an
+    # unmapped version yields e.g. `unreal-5.10`, which no runner carries (add it to the map).
+    # Any OS: a Windows, macOS or Linux runner carrying the engine label takes the leg, and
+    # the .github/actions/ue-env action resolves its own engine install.
+    runs-on:
+      - self-hosted
+      - ${{ fromJSON('{"5.5":"unreal-5-5","5.6":"unreal-5-6","5.7":"unreal-5-7","5.8":"unreal-5-8","5.9":"unreal-5-9"}')[matrix.ue] || format('unreal-{0}', matrix.ue) }}
+    # A hang guard, not a budget. Expiry IS a GitHub-side cancel and can wedge this
+    # self-hosted runner exactly like a manual cancel, so it is sized to fire only on a real
+    # hang. Never cancel a slow job by hand: kill the step's process on the box instead.
+    # 120 = the machine-wide UE lock's 60-min bounded wait + the original 60-min guard, so an
+    # expired wait fails the Acquire step instead of cancelling the job.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        ue: ['5.5', '5.6', '5.7', '5.8']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          # Self-hosted runner persists between jobs; don't leave this job's
+          # GITHUB_TOKEN in the worktree's .git config after checkout.
+          persist-credentials: false
+          clean: false
+
+      # This runner's engine and its bundled Python as CHAIN_PY, which runs every later step (ue_env.py).
+      - name: Resolve UE install + chain python
+        uses: ./.github/actions/ue-env
+        with:
+          version: ${{ matrix.ue }}
+
+      # `clean: false` keeps gitignored files between jobs on this runner slot, and release.yml's
+      # build-plugin-zip stages the self-contained bridge into gitignored plugin folders. Remove
+      # them so BuildPlugin never packages a stale "bundled" bridge (see clean_staged_bridge in ue_ci.py).
+      - name: Clean staged bridge binaries (gitignored)
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py clean-staged-bridge
+
+      # The C++ plugin consumes one thing from the chain: the Code-Exec Python runtime it vendors
+      # (Content/Python/Lib/site-packages/code_exec, run by `python-exec` and its spec). When the lock moves
+      # Code-Exec, apply copies it from the lock's Code-Exec sha over the committed copy (a tracked-file change
+      # the next checkout's --force discards) and record proves every file; otherwise it only asserts that the
+      # lock's unreal-mcp sha is this run's commit.
+      - name: chain feed
+        id: chain
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_feed.py apply --node unreal-mcp --job plugin --edges vendored
+
+      # Machine-wide UE lock (#293; see the header and docs/RELEASING.md). Held from here until
+      # the always() release step that ends this job.
+      - name: Acquire machine-wide UE lock
+        id: ue_lock
+        run: ${{ env.CHAIN_PY }} scripts/ue_machine_lock.py acquire
+
+      - name: BuildPlugin (marketplace packaging validation — DISTRIBUTED, test-free, strict includes)
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py build-plugin-dist
+
+      - name: Isolated compilation + one-editor Automation suite
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py suite --ue ${{ matrix.ue }}
+
+      - name: Upload Automation report on failure
+        # REPORT_DIR is exported only at the END of the Automation step; an
+        # earlier failure (BuildPlugin, missing editor) leaves it unset, so guard
+        # the upload to avoid a second confusing failure on an empty path.
+        # Not on a chain dispatch: the report directory is large, and chain mode uploads only the
+        # small JSON leg records + the compact T2 chain fixture review artifact.
+        if: ${{ failure() && env.REPORT_DIR != '' && env.CHAIN_LOCK == '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: automation-report-${{ matrix.ue }}
+          path: ${{ env.REPORT_DIR }}
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Per-job leg record: the sha assertion's outcome + every out-of-scope edge as a
+      # named skip. `--job-status` makes a failed/cancelled job record `result: red`.
+      - name: chain leg record
+        id: chain_record
+        if: always() && env.CHAIN_PY != ''
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_feed.py record --node unreal-mcp --job plugin --edges vendored --matrix ue${{ matrix.ue }} --engine unreal --engine-version ${{ matrix.ue }} --tier T3 --job-status ${{ job.status }} --out chain-leg.json
+
+      - name: chain leg artifact
+        if: always() && steps.chain_record.outputs.artifact_name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.chain_record.outputs.artifact_name }}
+          path: chain-leg.json
+          # A few-KB JSON leg record; whoever dispatched the chain run collects it right after the run.
+          retention-days: 1
+
+      # Always the last step: cleanup, the lock release and the chain python link (`teardown` in ue_ci.py).
+      - name: Teardown (cleanup, release the machine-wide UE lock)
+        if: always() && env.CHAIN_PY != ''
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py teardown
+
+  # (d) connection + tool smoke — the live RELAY path the Automation specs do NOT
+  # cover: a real MCP client -> gamedev-mcp-server -> sidecar -> plugin -> editor
+  # round-trip, exercised by the self-contained scripts/connection_smoke.py
+  # (--mode custom: it DOWNLOADS the public gamedev-mcp-server release, runs it in
+  # streamableHttp mode, launches the host editor in Custom mode, and calls a tool
+  # battery over POST /mcp). No infra-repo dependency; the server is fetched from
+  # the public GameDev-MCP-Server releases.
+  #
+  # Gated on a DEDICATED `vars.UNREAL_SMOKE_READY == 'true'` (NOT the plugin
+  # runner var), so it stays SKIPPED — never red-by-absence — until the owner has
+  # validated it once on the runner and flips the variable. Prerequisites the
+  # owner confirms before enabling (see docs/RELEASING.md):
+  #   • the host project is tests/smoke-host (the job syncs it with the plugin source and builds it); and
+  #   • a bridge sidecar is resolvable — this job builds it and exports
+  #     UNREAL_MCP_BRIDGE_PATH (PR builds do not bundle the §6 sidecar; only the
+  #     release job does).
+  connection-smoke:
+    name: connection + tool smoke (UE ${{ matrix.ue }}, custom server)
+    needs: [plugin]
+    # The explicit result keeps "runs only after a green plugin job". The implicit success() cannot:
+    # it also looks at `changes` through `plugin`, so a skipped gate would skip this job on a dispatch.
+    if: ${{ !cancelled() && needs.plugin.result == 'success' && vars.UNREAL_SMOKE_READY == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    # Engine-versioned runner label (unreal-5-8 for UE 5.8): the job only lands on a machine
+    # that has this engine installed. Expressions have no replace(), hence the lookup; an
+    # unmapped version yields e.g. `unreal-5.10`, which no runner carries (add it to the map).
+    # Any OS, like the plugin job: the host project comes from tests/smoke-host (synced into a
+    # persistent per-runner folder below), .NET from setup-dotnet, and UE paths from the ue-env action.
+    runs-on:
+      - self-hosted
+      - ${{ fromJSON('{"5.5":"unreal-5-5","5.6":"unreal-5-6","5.7":"unreal-5-7","5.8":"unreal-5-8","5.9":"unreal-5-9"}')[matrix.ue] || format('unreal-{0}', matrix.ue) }}
+    # A hang guard, not a budget — see the plugin job: expiry is a GitHub-side cancel.
+    # 90 = the machine-wide UE lock's 60-min bounded wait + the original 30-min guard.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ue: ['5.8']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          clean: false
+
+      # Same engine resolution + chain python as the plugin job.
+      - name: Resolve UE install + chain python
+        uses: ./.github/actions/ue-env
+        with:
+          version: ${{ matrix.ue }}
+
+      # Same stale-bridge guard as the plugin job: the smoke host gets a copy of the plugin source.
+      - name: Clean staged bridge binaries (gitignored)
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py clean-staged-bridge
+
+      # The bridge targets net10.0, and the chain feed builds the lower layers (older TFMs, which
+      # SDK 10 still builds) with this SDK. On the runner-manager runners DOTNET_INSTALL_DIR is a
+      # persistent per-slot cache, so after the first job this is a version check, not a download.
+      # setup-dotnet also exports DOTNET_ROOT, which the bridge's apphost (started later by the editor)
+      # uses to find this runtime. The steps run in the runner's default shell, never `pwsh`:
+      # Homebrew's pwsh launcher overwrites DOTNET_ROOT.
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      # `clean: false` keeps untracked files between runs on this persistent workspace, so a
+      # chain run whose cleanup never ran (a killed job) would leave its generated nuget.config /
+      # Directory.Build.targets behind and silently re-point the NEXT ordinary bridge build at a
+      # local feed. Remove only files carrying the chain's own GENERATED marker (the text of
+      # GENERATED_MARKER in the vendored chain_feed.py — keep in sync on re-vendor), plus the feed.
+      - name: chain sweep stale overrides
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py chain-sweep
+
+      # Under a lock: clone ReflectorNet / MCP-Plugin-dotnet / GameDev-MCP-Server at the lock
+      # shas, build them with the .NET 10 SDK set up above, force the
+      # bridge csproj's pins to the lock's ws versions, publish the host-RID server with its
+      # chain-identity.json marker and export UNREAL_MCP_SERVER_PATH — BEFORE the bridge build.
+      - name: chain feed
+        id: chain
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_feed.py apply --node unreal-mcp --job connection-smoke --edges nuget --edges server-binary
+
+      - name: Build bridge sidecar (for UNREAL_MCP_BRIDGE_PATH override)
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py build-bridge
+
+      # The host project is tests/smoke-host plus this PR's UnrealMCP plugin source, synced (changed files
+      # only) by `ue_ci.py smoke-host` into a folder beside the suite's build caches that survives jobs
+      # on this runner slot, so its Binaries / Intermediate / DerivedDataCache stay warm.
+      - name: Prepare smoke host project (tests/smoke-host)
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py smoke-host
+
+      # Machine-wide UE serialization (#293) — see the plugin job. Taken after the chain feed and
+      # bridge build (no UE there) so this job does not hold the machine while it clones and
+      # packs; from here the host build, the host project and the fixed smoke port 18080 are
+      # all machine-shared, so everything up to the release step stays inside the lock.
+      - name: Acquire machine-wide UE lock
+        id: ue_lock
+        run: ${{ env.CHAIN_PY }} scripts/ue_machine_lock.py acquire
+
+      # The host project already holds THIS PR's plugin source (smoke-host above copies only changed
+      # files and keeps the plugin's Intermediate / Binaries), so this is an incremental editor build,
+      # not a from-scratch BuildPlugin: the plugin job already validates the packaged plugin. Builds the
+      # host's own game module for THIS matrix engine too, so the -unattended editor launch never meets an
+      # out-of-date module. -NoLiveCoding for the same self-hosted service-account reason as the
+      # Automation leg. (The PR plugin bundles no §6 sidecar: UNREAL_MCP_BRIDGE_PATH is set above.)
+      - name: Build the host editor with this PR's plugin
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py build-host
+
+      - name: Run connection + tool smoke (custom local server)
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py smoke
+
+      # T2 chain fixture (docs/chain-fixtures.md §F5): canonicalise the smoke's raw dump and diff it against
+      # the committed tests/chain-fixtures/<ue>/tools.jsonl with the VENDORED chain_fixture.py under UE's
+      # bundled Python. A missing committed fixture FAILS (fixture-missing) — the leg never goes green
+      # without one; exit 3 is a contract-change: review it and commit the new fixture.
+      - name: chain fixture diff
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py fixture-diff --ue ${{ matrix.ue }}
+
+      # The editor, sidecar (UnrealMcpBridge.log) and server logs: the smoke prints only the editor log's
+      # tail, and the cleanup step below deletes Saved/Logs.
+      - name: Upload smoke logs on failure
+        if: failure() && env.SMOKE_LOGS != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-logs-unreal-${{ matrix.ue }}
+          path: ${{ env.SMOKE_LOGS }}
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: chain fixture artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chain-fixture-unreal-${{ matrix.ue }}
+          path: ${{ runner.temp }}/chain-fixture-unreal-${{ matrix.ue }}
+          if-no-files-found: ignore
+          # Review aid only (fresh.jsonl to commit, diff.txt; the raw dump only when canonicalize failed):
+          # the replay side reads the COMMITTED fixture, never this artifact.
+          retention-days: 1
+
+      - name: chain pin drift
+        if: always() && env.CHAIN_ACTIVE == '1'
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_leg_checks.py pin-drift --job connection-smoke --edges nuget --edges server-binary
+
+      # Identity proof + per-job leg record: the bridge assets file at ws AND
+      # UNREAL_MCP_SERVER_PATH -> the packed exe whose chain-identity.json matches. Exit 3 on any
+      # failed proof => RED even if the smoke passed.
+      - name: chain leg record
+        id: chain_record
+        if: always() && env.CHAIN_PY != ''
+        run: ${{ env.CHAIN_PY }} .github/scripts/chain_feed.py record --node unreal-mcp --job connection-smoke --edges nuget --edges server-binary --engine unreal --engine-version ${{ matrix.ue }} --tier T3 --job-status ${{ job.status }} "--warn=${{ env.CHAIN_PIN_DRIFT }}" --out chain-leg.json
+
+      - name: chain leg artifact
+        if: always() && steps.chain_record.outputs.artifact_name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.chain_record.outputs.artifact_name }}
+          path: chain-leg.json
+          # A few-KB JSON leg record; whoever dispatched the chain run collects it right after the run.
+          retention-days: 1
+
+      # Always the last step: cleanup, the lock release and the chain python link (`teardown` in ue_ci.py).
+      - name: Teardown (cleanup, release the machine-wide UE lock)
+        if: always() && env.CHAIN_PY != ''
+        run: ${{ env.CHAIN_PY }} .github/scripts/ue_ci.py teardown
+

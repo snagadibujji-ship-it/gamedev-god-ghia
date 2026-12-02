@@ -1,0 +1,928 @@
+// Copyright (c) 2026 Alexander Penkin. MIT License.
+
+#include "Handlers/HandlerRegistration.h"
+#include "Handlers/HandlerContext.h"
+#include "Handlers/ParamSpec.h"
+#include "Handlers/System/RunTestsSupport.h"
+#include "Compat/EngineVersionCompat.h"
+#include "PinWrightSubsystem.h"
+#include "PinWrightHelpers.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+
+#include "Containers/Ticker.h"
+#include "Editor/UnrealEd/Public/Editor.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FilterCollection.h"
+#include "Misc/Paths.h"
+#include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/MonitoredProcess.h"
+#include "Misc/AutomationTest.h"
+#include "IAutomationControllerModule.h"
+#include "IAutomationControllerManager.h"
+#include "AutomationControllerSettings.h"
+#include "AutomationGroupFilter.h"
+#include "Modules/ModuleManager.h"
+#include "Engine/Engine.h"
+#if __has_include("Subsystems/UnrealEditorSubsystem.h")
+#include "Subsystems/UnrealEditorSubsystem.h"
+#elif __has_include("UnrealEditorSubsystem.h")
+#include "UnrealEditorSubsystem.h"
+#endif
+#include "State/PluginState.h"
+
+namespace
+{
+    constexpr double RunTestsReadyTimeoutSeconds = 30.0;
+    constexpr double RunTestsDiscoveryTimeoutSeconds = 60.0;
+
+    struct FRunTestsRequest
+    {
+        FString Filter;
+        TArray<FString> Tests;
+        bool bRunAll = false;
+        bool bUsesExactTests = false;
+        bool bIsolateGroups = false;
+        double ChildTimeoutSeconds = PinWrightRunTests::DefaultIsolatedChildTimeoutSeconds;
+    };
+
+    bool AddUniqueTrimmedTestName(const FString& Raw, TArray<FString>& Tests)
+    {
+        FString Name = Raw;
+        Name.TrimStartAndEndInline();
+        if (Name.IsEmpty())
+        {
+            return false;
+        }
+        if (!Tests.Contains(Name))
+        {
+            Tests.Add(Name);
+        }
+        return true;
+    }
+
+    bool ParseRunTestsRequest(FHandlerContext& Ctx, FRunTestsRequest& Out)
+    {
+        const TSharedPtr<FJsonObject>& Payload = Ctx.GetRawPayload();
+        const bool bHasFilter = Payload.IsValid() && Payload->HasField(TEXT("filter"));
+        const bool bHasTest = Payload.IsValid() && Payload->HasField(TEXT("test"));
+        const bool bHasTests = Payload.IsValid() && Payload->HasField(TEXT("tests"));
+        const bool bHasIsolateGroups = Payload.IsValid() && Payload->HasField(TEXT("isolateGroups"));
+        const bool bHasChildTimeout = Payload.IsValid() && Payload->HasField(TEXT("childTimeoutSeconds"));
+
+        if (bHasFilter && !Payload->HasTypedField<EJson::String>(TEXT("filter")))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("filter must be a string"));
+            return false;
+        }
+        if (bHasTest && !Payload->HasTypedField<EJson::String>(TEXT("test")))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("test must be a string"));
+            return false;
+        }
+        if (bHasTests && !Payload->HasTypedField<EJson::Array>(TEXT("tests")))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("tests must be an array of strings"));
+            return false;
+        }
+        if (bHasIsolateGroups && !Payload->HasTypedField<EJson::Boolean>(TEXT("isolateGroups")))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("isolateGroups must be a boolean"));
+            return false;
+        }
+        double RequestedChildTimeoutSeconds = PinWrightRunTests::DefaultIsolatedChildTimeoutSeconds;
+        if (bHasChildTimeout &&
+            !Ctx.RequireNumber(TEXT("childTimeoutSeconds"), RequestedChildTimeoutSeconds))
+        {
+            return false;
+        }
+        if (bHasFilter && (bHasTest || bHasTests))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("filter is mutually exclusive with test/tests"));
+            return false;
+        }
+
+        if (bHasFilter)
+        {
+            Out.Filter = Ctx.GetString(TEXT("filter"));
+            Out.Filter.TrimStartAndEndInline();
+        }
+
+        if (bHasTest)
+        {
+            const FString TestName = Ctx.GetString(TEXT("test"));
+            if (!AddUniqueTrimmedTestName(TestName, Out.Tests))
+            {
+                Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("test must be a non-empty string"));
+                return false;
+            }
+        }
+
+        if (bHasTests)
+        {
+            const TArray<TSharedPtr<FJsonValue>>* TestsArray = Ctx.GetArray(TEXT("tests"));
+            if (!TestsArray || TestsArray->IsEmpty())
+            {
+                Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("tests must contain at least one test name"));
+                return false;
+            }
+
+            for (const TSharedPtr<FJsonValue>& Value : *TestsArray)
+            {
+                if (!Value.IsValid() || Value->Type != EJson::String)
+                {
+                    Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("tests must contain only strings"));
+                    return false;
+                }
+                if (!AddUniqueTrimmedTestName(Value->AsString(), Out.Tests))
+                {
+                    Ctx.SendError(TEXT("INVALID_PARAMS"), TEXT("tests must not contain empty strings"));
+                    return false;
+                }
+            }
+        }
+
+        Out.bUsesExactTests = Out.Tests.Num() > 0;
+        Out.bRunAll = !Out.bUsesExactTests && Out.Filter.IsEmpty();
+        Out.bIsolateGroups = Ctx.GetBool(TEXT("isolateGroups"), false);
+        Out.ChildTimeoutSeconds =
+            PinWrightRunTests::ClampIsolatedChildTimeoutSeconds(RequestedChildTimeoutSeconds);
+        if (bHasChildTimeout && !Out.bIsolateGroups)
+        {
+            Ctx.SendError(
+                TEXT("INVALID_PARAMS"),
+                TEXT("childTimeoutSeconds is only valid when isolateGroups is true"));
+            return false;
+        }
+        if (Out.bIsolateGroups && (Out.bUsesExactTests || Out.bRunAll))
+        {
+            Ctx.SendError(
+                TEXT("INVALID_PARAMS"),
+                TEXT("isolateGroups requires filter mode; it cannot be used with test/tests or RunAll"));
+            return false;
+        }
+        // A filter of separators only would otherwise read as "match nothing" (or, to the
+        // engine, "match everything"); refuse it up front.
+        TArray<FAutomatedTestFilter> Filters;
+        FString FilterError;
+        if (!Out.Filter.IsEmpty() &&
+            !PinWrightRunTests::ParseRunTestsFilter(Out.Filter, Filters, FilterError))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), FilterError);
+            return false;
+        }
+        return true;
+    }
+
+    const TCHAR* AutomationStateName(const IAutomationReport& Report, int32 PassIndex)
+    {
+        // Cluster 0 is the editor itself. Switching on the call keeps this independent of the
+        // enum's spelling, which moved modules across the supported engines; Skipped is the
+        // one remaining state.
+        switch (Report.GetState(0, PassIndex))
+        {
+        case EAutomationState::Success:   return TEXT("success");
+        case EAutomationState::Fail:      return TEXT("fail");
+        case EAutomationState::NotRun:    return TEXT("notRun");
+        case EAutomationState::InProcess: return TEXT("inProcess");
+        default:                          return TEXT("skipped");
+        }
+    }
+
+    enum class ERunTestsByNameState : uint8
+    {
+        Initializing,
+        WaitingForTests,
+        Running,
+        Complete
+    };
+
+    // Every in-process selection mode: exact names, a filter expanded against the
+    // controller's test list, or RunAll. Each resolves to explicit names before RunTests,
+    // so every terminal result names the tests and their states.
+    class FRunAutomationTestsByNameJob
+    {
+    public:
+        FRunAutomationTestsByNameJob(const FRunTestsRequest& InRequest,
+                                     TSharedRef<FString, ESPMode::ThreadSafe> InTicketIdRef,
+                                     uint64 InLeaseGeneration,
+                                     FJobOnComplete InOnComplete)
+            : RequestedTests(InRequest.Tests)
+            , Filter(InRequest.Filter)
+            , bRunAll(InRequest.bRunAll)
+            , TicketIdRef(MoveTemp(InTicketIdRef))
+            , LeaseGeneration(InLeaseGeneration)
+            , OnComplete(MoveTemp(InOnComplete))
+        {
+            IAutomationControllerModule& Module =
+                FModuleManager::LoadModuleChecked<IAutomationControllerModule>(TEXT("AutomationController"));
+            Controller = Module.GetAutomationController();
+        }
+
+        void Start(TSharedRef<FRunAutomationTestsByNameJob> Self)
+        {
+            if (!PinWrightRunTests::GetProcessRunLeaseState().IsOwner(LeaseGeneration))
+            {
+                Finish(false, nullptr, TEXT("AUTOMATION_RUN_IN_PROGRESS"));
+                return;
+            }
+
+#if WITH_DEV_AUTOMATION_TESTS
+            const bool bHoldForTest = PinWrightRunTests::ShouldHoldControllerJobForTests();
+            if (!bHoldForTest)
+#endif
+            {
+                Controller->Init();
+                if (bRunAll)
+                {
+                    // What the console's `Automation RunAll` requests; Init() reset it to the
+                    // Smoke|Engine|Product|Perf default.
+                    Controller->SetRequestedTestFlags(MCP_AUTOMATION_FILTER_MASK);
+                }
+            }
+            // Both handlers can reach Finish(), which removes the binding being broadcast and
+            // with it the captured Self; the stack copy keeps the job alive until it returns.
+            TestsRefreshedHandle = Controller->OnTestsRefreshed().AddLambda(
+                [Self]()
+                {
+                    const TSharedRef<FRunAutomationTestsByNameJob> KeepAlive = Self;
+                    KeepAlive->HandleTestsRefreshed();
+                });
+            PinWrightRunTests::NoteControllerDelegateBound();
+            TestsCompleteHandle = Controller->OnTestsComplete().AddLambda(
+                [Self]()
+                {
+                    const TSharedRef<FRunAutomationTestsByNameJob> KeepAlive = Self;
+                    KeepAlive->HandleTestsComplete();
+                });
+            PinWrightRunTests::NoteControllerDelegateBound();
+#if WITH_DEV_AUTOMATION_TESTS
+            if (bHoldForTest)
+            {
+                PinWrightRunTests::RegisterHeldControllerJobCompletionForTests(
+                    [Self]()
+                    {
+                        TSharedPtr<FJsonObject> Result = PinWrightRunTests::MakeRunTestsResult(
+                            Self->RequestedTests,
+                            Self->RequestedTests,
+                            TArray<FString>(),
+                            /*bHasErrors=*/false,
+                            {});
+                        Self->Finish(true, Result, FString());
+                    });
+                return;
+            }
+#endif
+            TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+                FTickerDelegate::CreateLambda(
+                    [Self](float DeltaTime)
+                    {
+                        return Self->Tick(DeltaTime);
+                    }));
+        }
+
+    private:
+        bool Tick(float DeltaTime)
+        {
+            if (State == ERunTestsByNameState::Complete)
+            {
+                return false;
+            }
+            if (!PinWrightRunTests::GetProcessRunLeaseState().IsOwner(LeaseGeneration))
+            {
+                Finish(false, nullptr, TEXT("AUTOMATION_RUN_IN_PROGRESS"));
+                return false;
+            }
+
+            ElapsedSeconds += DeltaTime;
+            Controller->Tick();
+
+            if (State == ERunTestsByNameState::Initializing)
+            {
+                if (Controller->IsReadyForTests())
+                {
+                    Controller->RequestAvailableWorkers(FApp::GetSessionId());
+                    State = ERunTestsByNameState::WaitingForTests;
+                    ElapsedSeconds = 0.0;
+                }
+                else if (ElapsedSeconds >= RunTestsReadyTimeoutSeconds)
+                {
+                    TSharedPtr<FJsonObject> Result = PinWrightRunTests::MakeRunTestsResult(
+                        RequestedTests, ResolvedTests, MissingTests, /*bHasErrors=*/true, {});
+                    Finish(false, Result, TEXT("AUTOMATION_NOT_READY"));
+                    return false;
+                }
+            }
+            else if (State == ERunTestsByNameState::WaitingForTests &&
+                     ElapsedSeconds >= RunTestsDiscoveryTimeoutSeconds)
+            {
+                TSharedPtr<FJsonObject> Result = PinWrightRunTests::MakeRunTestsResult(
+                    RequestedTests, ResolvedTests, MissingTests, /*bHasErrors=*/true, {});
+                Finish(false, Result, TEXT("TEST_DISCOVERY_TIMEOUT"));
+                return false;
+            }
+
+            return State != ERunTestsByNameState::Complete;
+        }
+
+        void HandleTestsRefreshed()
+        {
+            if (State != ERunTestsByNameState::WaitingForTests ||
+                !PinWrightRunTests::GetProcessRunLeaseState().IsOwner(LeaseGeneration) ||
+                Controller->GetNumDeviceClusters() == 0)
+            {
+                return;
+            }
+
+            TSharedPtr<AutomationFilterCollection> AutomationFilters =
+                MakeShareable(new AutomationFilterCollection());
+            Controller->SetFilter(AutomationFilters);
+            Controller->SetVisibleTestsEnabled(true);
+
+            TArray<FString> AvailableTests;
+            Controller->GetEnabledTestNames(AvailableTests);
+
+            ResolvedTests.Reset();
+            MissingTests.Reset();
+            if (bRunAll)
+            {
+                ResolvedTests = AvailableTests;
+            }
+            else if (!Filter.IsEmpty())
+            {
+                // The engine's own matcher, as the console command applies it. An empty
+                // FAutomationGroupFilter passes every test, so a filter whose groups expanded to
+                // nothing resolves to no tests instead.
+                TArray<FAutomatedTestFilter> Filters;
+                FString FilterError;
+                PinWrightRunTests::ParseRunTestsFilter(Filter, Filters, FilterError);
+                if (!Filters.IsEmpty())
+                {
+                    AutomationFilters->Add(MakeShareable(new FAutomationGroupFilter(Filters)));
+                    Controller->SetFilter(AutomationFilters);
+                    Controller->GetFilteredTestNames(ResolvedTests);
+                }
+            }
+            else
+            {
+                const TSet<FString> AvailableSet(AvailableTests);
+                for (const FString& RequestedTest : RequestedTests)
+                {
+                    if (AvailableSet.Contains(RequestedTest))
+                    {
+                        ResolvedTests.Add(RequestedTest);
+                    }
+                    else
+                    {
+                        MissingTests.Add(RequestedTest);
+                    }
+                }
+            }
+
+            if (ResolvedTests.IsEmpty())
+            {
+                Controller->SetEnabledTests(ResolvedTests);
+                TSharedPtr<FJsonObject> Result = PinWrightRunTests::MakeRunTestsResult(
+                    RequestedTests, ResolvedTests, MissingTests, /*bHasErrors=*/true, {});
+                Finish(false, Result, TEXT("NO_TESTS_MATCHED"));
+                return;
+            }
+
+            Controller->StopTests();
+            Controller->SetEnabledTests(ResolvedTests);
+            State = ERunTestsByNameState::Running;
+            ElapsedSeconds = 0.0;
+            Controller->RunTests();
+
+            // Milestone progress: discovery finished, the run itself begins now.
+            // TicketIdRef is filled by the handler right after Ctx.StartJob returns
+            // (same game-thread turn), before any controller delegate can fire.
+            if (!TicketIdRef->IsEmpty())
+            {
+                auto Progress = MakeShared<FJsonObject>();
+                Progress->SetNumberField(TEXT("resolvedTests"), ResolvedTests.Num());
+                Progress->SetNumberField(TEXT("missingTests"), MissingTests.Num());
+                FPluginState::Get().GetJobRegistry().RecordProgress(
+                    *TicketIdRef,
+                    FString::Printf(TEXT("resolved %d test(s), running"), ResolvedTests.Num()),
+                    Progress, /*bBypassRateLimit=*/true);
+            }
+        }
+
+        void HandleTestsComplete()
+        {
+            if (State != ERunTestsByNameState::Running)
+            {
+                return;
+            }
+            if (!PinWrightRunTests::GetProcessRunLeaseState().IsOwner(LeaseGeneration))
+            {
+                Finish(false, nullptr, TEXT("AUTOMATION_RUN_IN_PROGRESS"));
+                return;
+            }
+
+            const bool bHasErrors = Controller->ReportsHaveErrors();
+            TArray<PinWrightRunTests::FTestOutcome> Outcomes;
+            const int32 PassIndex = FMath::Max(0, Controller->GetNumPasses() - 1);
+            for (const TSharedPtr<IAutomationReport>& Report : Controller->GetEnabledReports())
+            {
+                if (Report.IsValid())
+                {
+                    PinWrightRunTests::FTestOutcome& Outcome = Outcomes.Add_GetRef(
+                        {Report->GetFullTestPath(), AutomationStateName(*Report, PassIndex)});
+                    if (Outcome.State == TEXT("fail"))
+                    {
+                        for (const FAutomationExecutionEntry& Entry :
+                             Report->GetResults(0, PassIndex).GetEntries())
+                        {
+                            if (Entry.Event.Type == EAutomationEventType::Error)
+                            {
+                                Outcome.Errors.Add(Entry.Event.Message);
+                            }
+                        }
+                    }
+                }
+            }
+            TSharedPtr<FJsonObject> Result = PinWrightRunTests::MakeRunTestsResult(
+                RequestedTests, ResolvedTests, MissingTests, bHasErrors, Outcomes);
+            Finish(!bHasErrors, Result, bHasErrors ? TEXT("TESTS_FAILED") : FString());
+        }
+
+        void Finish(bool bSuccess, TSharedPtr<FJsonObject> Result, const FString& Error)
+        {
+            if (State == ERunTestsByNameState::Complete)
+            {
+                return;
+            }
+            State = ERunTestsByNameState::Complete;
+
+            if (TestsRefreshedHandle.IsValid())
+            {
+                Controller->OnTestsRefreshed().Remove(TestsRefreshedHandle);
+                TestsRefreshedHandle.Reset();
+                PinWrightRunTests::NoteControllerDelegateUnbound();
+            }
+            if (TestsCompleteHandle.IsValid())
+            {
+                Controller->OnTestsComplete().Remove(TestsCompleteHandle);
+                TestsCompleteHandle.Reset();
+                PinWrightRunTests::NoteControllerDelegateUnbound();
+            }
+            if (TickerHandle.IsValid())
+            {
+                FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+                TickerHandle.Reset();
+            }
+            FJobOnComplete Completion = MoveTemp(OnComplete);
+            Completion(bSuccess, Result, Error);
+            PinWrightRunTests::GetProcessRunLeaseState().Release(LeaseGeneration);
+        }
+
+        IAutomationControllerManagerPtr Controller;
+        TArray<FString> RequestedTests;
+        FString Filter;
+        bool bRunAll = false;
+        TArray<FString> ResolvedTests;
+        TArray<FString> MissingTests;
+        // Job ticket for progress events; owned as a shared string because the
+        // handler learns the ticket id only after StartJob (which invokes the
+        // bind delegate that constructs this job) has returned.
+        TSharedRef<FString, ESPMode::ThreadSafe> TicketIdRef;
+        uint64 LeaseGeneration = 0;
+        FJobOnComplete OnComplete;
+        FDelegateHandle TestsRefreshedHandle;
+        FDelegateHandle TestsCompleteHandle;
+        FTSTicker::FDelegateHandle TickerHandle;
+        ERunTestsByNameState State = ERunTestsByNameState::Initializing;
+        double ElapsedSeconds = 0.0;
+    };
+
+    class FRunAutomationGroupsIsolatedJob
+    {
+    public:
+        FRunAutomationGroupsIsolatedJob(
+            TArray<FString> InGroups,
+            FString InRunDirectory,
+            uint64 InLeaseGeneration,
+            double InChildTimeoutSeconds)
+            : Groups(MoveTemp(InGroups))
+            , RunDirectory(MoveTemp(InRunDirectory))
+            , LeaseGeneration(InLeaseGeneration)
+            , ChildTimeoutSeconds(InChildTimeoutSeconds)
+            , ExecutablePath(PinWrightRunTests::ResolveCommandletExecutable())
+            , ProjectPath(FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()))
+        {
+        }
+
+        void Start(
+            TSharedRef<FRunAutomationGroupsIsolatedJob> Self,
+            FJobOnComplete InOnComplete)
+        {
+            OnComplete = MoveTemp(InOnComplete);
+            if (!PinWrightRunTests::GetProcessRunLeaseState().IsOwner(LeaseGeneration))
+            {
+                Finish(false, TEXT("AUTOMATION_RUN_IN_PROGRESS"));
+                return;
+            }
+            if (ProjectPath.IsEmpty() || !FPaths::FileExists(ProjectPath) ||
+                !FPaths::FileExists(ExecutablePath) ||
+                !IFileManager::Get().MakeDirectory(*RunDirectory, /*Tree=*/true))
+            {
+                Finish(false, TEXT("AUTOMATION_ERROR"));
+                return;
+            }
+            if (!LaunchCurrentGroup())
+            {
+                Finish(false, TEXT("AUTOMATION_ERROR"));
+                return;
+            }
+
+            TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+                FTickerDelegate::CreateLambda(
+                    [Self](float)
+                    {
+                        return Self->Tick();
+                    }),
+                0.5f);
+        }
+
+        void Cancel()
+        {
+            if (bComplete)
+            {
+                return;
+            }
+            TerminateCurrentChild();
+            Finish(false, TEXT("CANCELLED"));
+        }
+
+    private:
+        bool LaunchCurrentGroup()
+        {
+            CurrentLogPath = FPaths::Combine(
+                RunDirectory,
+                FString::Printf(TEXT("group-%03d.log"), GroupIndex + 1));
+            const FString Arguments = PinWrightRunTests::BuildIsolatedGroupCommandLine(
+                ProjectPath, Groups[GroupIndex], CurrentLogPath);
+
+            uint32 ProcessId = 0;
+            ProcessHandle = FPlatformProcess::CreateProc(
+                *ExecutablePath,
+                *Arguments,
+                /*bLaunchDetached=*/false,
+                /*bLaunchHidden=*/true,
+                /*bLaunchReallyHidden=*/true,
+                &ProcessId,
+                0,
+                nullptr,
+                nullptr);
+            if (ProcessHandle.IsValid())
+            {
+                ChildStartedSeconds = FPlatformTime::Seconds();
+                return true;
+            }
+
+            auto GroupResult = MakeShared<FJsonObject>();
+            GroupResult->SetStringField(TEXT("filter"), Groups[GroupIndex]);
+            GroupResult->SetStringField(TEXT("logPath"), CurrentLogPath);
+            GroupResult->SetStringField(TEXT("verdict"), TEXT("PROCESS_LAUNCH_FAILED"));
+            GroupResults.Add(MakeShared<FJsonValueObject>(GroupResult));
+            return false;
+        }
+
+        bool Tick()
+        {
+            if (bComplete)
+            {
+                return false;
+            }
+            if (!PinWrightRunTests::GetProcessRunLeaseState().IsOwner(LeaseGeneration))
+            {
+                Finish(false, TEXT("AUTOMATION_RUN_IN_PROGRESS"));
+                return false;
+            }
+
+            int32 ReturnCode = 0;
+            bool bHasExited = FPlatformProcess::GetProcReturnCode(ProcessHandle, &ReturnCode);
+            if (!bHasExited && !FPlatformProcess::IsProcRunning(ProcessHandle))
+            {
+                ReturnCode = -1;
+                bHasExited = true;
+            }
+            const double NowSeconds = FPlatformTime::Seconds();
+            const PinWrightRunTests::EIsolatedChildPollResult PollResult =
+                PinWrightRunTests::PollIsolatedChild(
+                    ChildStartedSeconds,
+                    ChildTimeoutSeconds,
+                    NowSeconds,
+                    bHasExited);
+            if (PollResult == PinWrightRunTests::EIsolatedChildPollResult::Running)
+            {
+                return true;
+            }
+            if (PollResult == PinWrightRunTests::EIsolatedChildPollResult::TimedOut)
+            {
+                bTimedOut = true;
+                TimedOutGroup = Groups[GroupIndex];
+                TimedOutGroupIndex = GroupIndex;
+                const double ElapsedSeconds = FMath::Max(0.0, NowSeconds - ChildStartedSeconds);
+                TerminateCurrentChild();
+                AddTimedOutGroupResult(ElapsedSeconds);
+                Finish(false, TEXT("TEST_RUN_TIMEOUT"));
+                return false;
+            }
+
+            FPlatformProcess::CloseProc(ProcessHandle);
+            ProcessHandle.Reset();
+
+            FString LogText;
+            if (!FFileHelper::LoadFileToString(LogText, *CurrentLogPath))
+            {
+                AddGroupResult(ReturnCode, PinWrightRunTests::FLogVerdict());
+                Finish(false, TEXT("AUTOMATION_ERROR"));
+                return false;
+            }
+
+            const PinWrightRunTests::FLogVerdict Verdict =
+                PinWrightRunTests::EvaluateAutomationLog(LogText);
+            AddGroupResult(ReturnCode, Verdict);
+            if (Verdict.Verdict != PinWrightRunTests::ELogVerdict::CompletedClean)
+            {
+                FString Error = TEXT("TEST_RUN_INCOMPLETE");
+                if (Verdict.Verdict == PinWrightRunTests::ELogVerdict::CompletedWithFailures)
+                {
+                    Error = TEXT("TESTS_FAILED");
+                }
+                else if (Verdict.Verdict == PinWrightRunTests::ELogVerdict::NoTests)
+                {
+                    Error = TEXT("NO_TESTS_MATCHED");
+                }
+                else if (Verdict.Verdict == PinWrightRunTests::ELogVerdict::CompletedWithSkips)
+                {
+                    Error = TEXT("TESTS_SKIPPED");
+                }
+                Finish(false, Error);
+                return false;
+            }
+            if (ReturnCode != 0)
+            {
+                Finish(false, TEXT("AUTOMATION_ERROR"));
+                return false;
+            }
+
+            ++GroupIndex;
+            if (GroupIndex == Groups.Num())
+            {
+                Finish(true, FString());
+                return false;
+            }
+            if (!LaunchCurrentGroup())
+            {
+                Finish(false, TEXT("AUTOMATION_ERROR"));
+                return false;
+            }
+            return true;
+        }
+
+        void AddGroupResult(int32 ReturnCode, const PinWrightRunTests::FLogVerdict& Verdict)
+        {
+            auto GroupResult = MakeShared<FJsonObject>();
+            GroupResult->SetStringField(TEXT("filter"), Groups[GroupIndex]);
+            GroupResult->SetStringField(TEXT("logPath"), CurrentLogPath);
+            GroupResult->SetNumberField(TEXT("exitCode"), ReturnCode);
+            GroupResult->SetStringField(
+                TEXT("verdict"), PinWrightRunTests::LogVerdictToString(Verdict.Verdict));
+            GroupResult->SetNumberField(TEXT("found"), Verdict.Found);
+            GroupResult->SetNumberField(TEXT("started"), Verdict.Started);
+            GroupResult->SetNumberField(TEXT("succeeded"), Verdict.Succeeded);
+            GroupResult->SetNumberField(TEXT("failed"), Verdict.Failed);
+            GroupResult->SetNumberField(TEXT("skipped"), Verdict.Skipped);
+            GroupResult->SetNumberField(TEXT("performed"), Verdict.Performed);
+            GroupResult->SetBoolField(TEXT("terminalMarker"), Verdict.bTerminalMarker);
+            GroupResult->SetBoolField(TEXT("countsReconciled"), Verdict.bCountsReconciled);
+            GroupResults.Add(MakeShared<FJsonValueObject>(GroupResult));
+        }
+
+        void AddTimedOutGroupResult(double ElapsedSeconds)
+        {
+            auto GroupResult = MakeShared<FJsonObject>();
+            GroupResult->SetStringField(TEXT("filter"), Groups[GroupIndex]);
+            GroupResult->SetStringField(TEXT("logPath"), CurrentLogPath);
+            GroupResult->SetStringField(TEXT("verdict"), TEXT("TIMED_OUT"));
+            GroupResult->SetBoolField(TEXT("timedOut"), true);
+            GroupResult->SetNumberField(TEXT("timeoutSeconds"), ChildTimeoutSeconds);
+            GroupResult->SetNumberField(TEXT("elapsedSeconds"), ElapsedSeconds);
+            GroupResults.Add(MakeShared<FJsonValueObject>(GroupResult));
+        }
+
+        TSharedPtr<FJsonObject> MakeResult(bool bHasErrors) const
+        {
+            auto Result = MakeShared<FJsonObject>();
+            Result->SetBoolField(TEXT("has_errors"), bHasErrors);
+            Result->SetBoolField(TEXT("isolatedGroups"), true);
+            Result->SetStringField(TEXT("runDirectory"), RunDirectory);
+            Result->SetNumberField(TEXT("requestedGroups"), Groups.Num());
+            Result->SetNumberField(TEXT("processedGroups"), GroupResults.Num());
+            Result->SetNumberField(TEXT("successfulGroups"), GroupIndex);
+            Result->SetNumberField(TEXT("childTimeoutSeconds"), ChildTimeoutSeconds);
+            Result->SetBoolField(TEXT("timedOut"), bTimedOut);
+            if (bTimedOut)
+            {
+                Result->SetStringField(TEXT("timedOutGroup"), TimedOutGroup);
+                Result->SetNumberField(TEXT("timedOutGroupIndex"), TimedOutGroupIndex + 1);
+            }
+            Result->SetArrayField(TEXT("groups"), GroupResults);
+            return Result;
+        }
+
+        void TerminateCurrentChild()
+        {
+            if (!ProcessHandle.IsValid())
+            {
+                return;
+            }
+            if (FPlatformProcess::IsProcRunning(ProcessHandle))
+            {
+                FPlatformProcess::TerminateProc(ProcessHandle, /*KillTree=*/true);
+            }
+            FPlatformProcess::CloseProc(ProcessHandle);
+            ProcessHandle.Reset();
+        }
+
+        void Finish(bool bSuccess, const FString& Error)
+        {
+            if (bComplete)
+            {
+                return;
+            }
+            bComplete = true;
+
+            if (TickerHandle.IsValid())
+            {
+                FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+                TickerHandle.Reset();
+            }
+            TerminateCurrentChild();
+
+            FJobOnComplete Completion = MoveTemp(OnComplete);
+            Completion(bSuccess, MakeResult(!bSuccess), Error);
+            PinWrightRunTests::GetProcessRunLeaseState().Release(LeaseGeneration);
+        }
+
+        TArray<FString> Groups;
+        FString RunDirectory;
+        uint64 LeaseGeneration = 0;
+        double ChildTimeoutSeconds = PinWrightRunTests::DefaultIsolatedChildTimeoutSeconds;
+        FJobOnComplete OnComplete;
+        FString ExecutablePath;
+        FString ProjectPath;
+        FString CurrentLogPath;
+        FProcHandle ProcessHandle;
+        TArray<TSharedPtr<FJsonValue>> GroupResults;
+        FTSTicker::FDelegateHandle TickerHandle;
+        int32 GroupIndex = 0;
+        int32 TimedOutGroupIndex = INDEX_NONE;
+        double ChildStartedSeconds = 0.0;
+        FString TimedOutGroup;
+        bool bTimedOut = false;
+        bool bComplete = false;
+    };
+}
+
+// ---- system.run_tests ----
+REGISTER_RPC_HANDLER("system.run_tests", "system", "Run UE automation tests. Long-running; runs as a job. Select exact test name(s) via test/tests, a filter pattern, or neither to run all tests. Every in-process run resolves its test names first and returns has_errors, requestedTests, resolvedTests, missingTests (exact names only), the counts succeeded, failed, skipped and notRun, testResults[] with each test's name and state (a failed test also carries its first 3 errors and errorsTruncated; failedErrorsTruncated when over 20 failed tests), and logPath (the editor log); a selection that resolves no test fails with NO_TESTS_MATCHED. Set isolateGroups for a fail-closed process boundary per '+'-separated filter group; that mode returns counts per completed group in groups[] (found, started, succeeded, failed, skipped, performed); a timed-out group carries timedOut instead of counts.",
+    RPC_PARAMS(
+        RPC_PARAM_OPT("filter", "string", "Test-name filter with the console 'Automation RunTests' grammar: '+'-separated case-insensitive substrings, '^'/'$' anchors, 'StartsWith:Prefix', 'Group:Name'. Use 'PinWright' / 'EditorTests' to scope to project tests."),
+        RPC_PARAM_OPT("test", "string", "Exact name of a single automation test to run. Mutually exclusive with filter."),
+        RPC_PARAM_OPT("tests", "array", "Exact names of automation tests to run. Mutually exclusive with filter; test is a single-name alias."),
+        RPC_PARAM_DEF("isolateGroups", "boolean", "When true in filter mode, split '+'-joined groups and run each sequentially in its own editor process. Every child log must carry a real terminal queue-drain marker and reconciled counts.", "false"),
+        RPC_PARAM_DEF("childTimeoutSeconds", "number", "Wall-clock budget for each isolated child. Used only with isolateGroups; clamped to 1-14400 seconds and defaults to 3600. An expired child process tree is terminated and the job reports timedOut plus the group.", "3600")
+    ))
+{
+    FRunTestsRequest Request;
+    if (!ParseRunTestsRequest(Ctx, Request))
+    {
+        return true;
+    }
+
+    TArray<FString> IsolatedGroups;
+    if (Request.bIsolateGroups)
+    {
+        FString SplitError;
+        if (!PinWrightRunTests::SplitIsolatedGroups(Request.Filter, IsolatedGroups, SplitError))
+        {
+            Ctx.SendError(TEXT("INVALID_PARAMS"), SplitError);
+            return true;
+        }
+    }
+
+    const uint64 LeaseGeneration =
+        PinWrightRunTests::GetProcessRunLeaseState().TryAcquire();
+    if (LeaseGeneration == 0)
+    {
+        Ctx.SendError(
+            TEXT("AUTOMATION_RUN_IN_PROGRESS"),
+            TEXT("Another system.run_tests job owns the automation controller; wait for its terminal status"));
+        return true;
+    }
+
+    FJobBindArgs Args;
+    Args.Method = TEXT("system.run_tests");
+    Args.StartedPayload = MakeShared<FJsonObject>();
+
+    // Filled with the job ticket id right after Ctx.StartJob returns, so the
+    // exact-tests job (constructed inside the bind delegate, i.e. before the
+    // ticket id exists) can emit progress events against the right ticket.
+    TSharedRef<FString, ESPMode::ThreadSafe> TicketIdRef =
+        MakeShared<FString, ESPMode::ThreadSafe>();
+    TSharedPtr<FRunAutomationGroupsIsolatedJob> IsolatedJob;
+
+    if (Request.bIsolateGroups)
+    {
+        const FString RunDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+            FPaths::ProjectSavedDir(),
+            TEXT("PinWright/test-runs"),
+            FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+        Args.StartedPayload->SetStringField(TEXT("selectionMode"), TEXT("isolatedGroups"));
+        Args.StartedPayload->SetBoolField(TEXT("isolateGroups"), true);
+        Args.StartedPayload->SetBoolField(TEXT("cancellable"), true);
+        Args.StartedPayload->SetNumberField(
+            TEXT("childTimeoutSeconds"), Request.ChildTimeoutSeconds);
+        Args.StartedPayload->SetStringField(TEXT("runDirectory"), RunDirectory);
+        Args.StartedPayload->SetArrayField(TEXT("groups"), PinWrightRunTests::MakeStringJsonArray(IsolatedGroups));
+        IsolatedJob = MakeShared<FRunAutomationGroupsIsolatedJob>(
+            MoveTemp(IsolatedGroups),
+            RunDirectory,
+            LeaseGeneration,
+            Request.ChildTimeoutSeconds);
+        Args.BindNativeDelegate =
+            [IsolatedJob](FJobOnComplete OnComplete)
+        {
+            IsolatedJob->Start(IsolatedJob.ToSharedRef(), MoveTemp(OnComplete));
+        };
+    }
+    else
+    {
+        if (Request.bUsesExactTests)
+        {
+            Args.StartedPayload->SetStringField(TEXT("selectionMode"), TEXT("tests"));
+            Args.StartedPayload->SetArrayField(TEXT("requestedTests"), PinWrightRunTests::MakeStringJsonArray(Request.Tests));
+        }
+        else
+        {
+            Args.StartedPayload->SetStringField(TEXT("selectionMode"), Request.bRunAll ? TEXT("all") : TEXT("filter"));
+            Args.StartedPayload->SetStringField(TEXT("filter"), Request.Filter);
+        }
+        Args.BindNativeDelegate =
+            [Request, TicketIdRef, LeaseGeneration](FJobOnComplete OnComplete)
+        {
+            TSharedRef<FRunAutomationTestsByNameJob> Job =
+                MakeShared<FRunAutomationTestsByNameJob>(
+                    Request, TicketIdRef, LeaseGeneration, MoveTemp(OnComplete));
+            Job->Start(Job);
+        };
+    }
+
+    const FString TicketId = Ctx.StartJob(Args);
+    *TicketIdRef = TicketId;
+    if (IsolatedJob.IsValid())
+    {
+        TWeakPtr<FRunAutomationGroupsIsolatedJob> WeakJob(IsolatedJob);
+        FPluginState::Get().GetJobRegistry().SetCancelCallback(
+            TicketId,
+            [WeakJob]()
+            {
+                if (const TSharedPtr<FRunAutomationGroupsIsolatedJob> Job = WeakJob.Pin())
+                {
+                    Job->Cancel();
+                }
+            });
+    }
+
+    // Emit a ~10s heartbeat while any selection mode owns the lease. In-process
+    // automation also publishes the current test via FAutomationTestFramework;
+    // isolated children report their per-group evidence when each process exits.
+    // RecordProgress returns false once the ticket is terminal, which self-removes
+    // the ticker.
+    FTSTicker::GetCoreTicker().AddTicker(
+        FTickerDelegate::CreateLambda(
+            [TicketId, StartSeconds = FPlatformTime::Seconds()](float) -> bool
+    {
+        const int32 Elapsed = FMath::RoundToInt(FPlatformTime::Seconds() - StartSeconds);
+        auto Progress = MakeShared<FJsonObject>();
+        Progress->SetNumberField(TEXT("elapsedSeconds"), Elapsed);
+        FString Message = FString::Printf(TEXT("tests running, %ds elapsed"), Elapsed);
+        if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
+        {
+            const FString CurrentName = CurrentTest->GetTestFullName();
+            Progress->SetStringField(TEXT("currentTest"), CurrentName);
+            Message = FString::Printf(TEXT("running %s, %ds elapsed"), *CurrentName, Elapsed);
+        }
+        return FPluginState::Get().GetJobRegistry().RecordProgress(
+            TicketId, Message, Progress, /*bBypassRateLimit=*/true);
+    }), 10.0f);
+    return true;
+}

@@ -1,0 +1,371 @@
+{
+    "version":  "1.1.0",
+    "ueRange":  "5.3-5.8",
+    "ueVersions":  [
+                       "5.3",
+                       "5.4",
+                       "5.5",
+                       "5.6",
+                       "5.7",
+                       "5.8"
+                   ],
+    "operations":  1312,
+    "operationsRounded":  "1,300+",
+    "namespaceCount":  68,
+    "namespacesRounded":  "60+",
+    "namespaces":  [
+                       {
+                           "slug":  "actor",
+                           "tier":  "core",
+                           "methods":  41
+                       },
+                       {
+                           "slug":  "ai",
+                           "tier":  "core",
+                           "methods":  33
+                       },
+                       {
+                           "slug":  "anim",
+                           "tier":  "core",
+                           "methods":  5
+                       },
+                       {
+                           "slug":  "animation",
+                           "tier":  "core",
+                           "methods":  80
+                       },
+                       {
+                           "slug":  "asset",
+                           "tier":  "core",
+                           "methods":  40
+                       },
+                       {
+                           "slug":  "audio",
+                           "tier":  "core",
+                           "methods":  99
+                       },
+                       {
+                           "slug":  "behavior_tree",
+                           "tier":  "core",
+                           "methods":  13
+                       },
+                       {
+                           "slug":  "blueprint",
+                           "tier":  "core",
+                           "methods":  88
+                       },
+                       {
+                           "slug":  "camera",
+                           "tier":  "core",
+                           "methods":  3
+                       },
+                       {
+                           "slug":  "character",
+                           "tier":  "core",
+                           "methods":  13
+                       },
+                       {
+                           "slug":  "chooser",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "container",
+                           "tier":  "core",
+                           "methods":  16
+                       },
+                       {
+                           "slug":  "controlrig",
+                           "tier":  "core",
+                           "methods":  2
+                       },
+                       {
+                           "slug":  "data_table",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "drive",
+                           "tier":  "core",
+                           "methods":  13
+                       },
+                       {
+                           "slug":  "editor",
+                           "tier":  "core",
+                           "methods":  46
+                       },
+                       {
+                           "slug":  "effect",
+                           "tier":  "core",
+                           "methods":  10
+                       },
+                       {
+                           "slug":  "environment",
+                           "tier":  "core",
+                           "methods":  10
+                       },
+                       {
+                           "slug":  "eqs",
+                           "tier":  "core",
+                           "methods":  8
+                       },
+                       {
+                           "slug":  "foliage",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "game_features",
+                           "tier":  "core",
+                           "methods":  1
+                       },
+                       {
+                           "slug":  "game_framework",
+                           "tier":  "core",
+                           "methods":  9
+                       },
+                       {
+                           "slug":  "gameplay_tags",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "gas",
+                           "tier":  "core",
+                           "methods":  27
+                       },
+                       {
+                           "slug":  "geometry",
+                           "tier":  "core",
+                           "methods":  93
+                       },
+                       {
+                           "slug":  "image",
+                           "tier":  "core",
+                           "methods":  3
+                       },
+                       {
+                           "slug":  "input",
+                           "tier":  "core",
+                           "methods":  5
+                       },
+                       {
+                           "slug":  "insights",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "interaction",
+                           "tier":  "core",
+                           "methods":  9
+                       },
+                       {
+                           "slug":  "landscape",
+                           "tier":  "core",
+                           "methods":  9
+                       },
+                       {
+                           "slug":  "level",
+                           "tier":  "core",
+                           "methods":  38
+                       },
+                       {
+                           "slug":  "lighting",
+                           "tier":  "core",
+                           "methods":  13
+                       },
+                       {
+                           "slug":  "localization",
+                           "tier":  "core",
+                           "methods":  2
+                       },
+                       {
+                           "slug":  "material",
+                           "tier":  "core",
+                           "methods":  77
+                       },
+                       {
+                           "slug":  "misc",
+                           "tier":  "core",
+                           "methods":  5
+                       },
+                       {
+                           "slug":  "model",
+                           "tier":  "core",
+                           "methods":  3
+                       },
+                       {
+                           "slug":  "mrq",
+                           "tier":  "core",
+                           "methods":  8
+                       },
+                       {
+                           "slug":  "navigation",
+                           "tier":  "core",
+                           "methods":  12
+                       },
+                       {
+                           "slug":  "networking",
+                           "tier":  "core",
+                           "methods":  22
+                       },
+                       {
+                           "slug":  "niagara",
+                           "tier":  "core",
+                           "methods":  59
+                       },
+                       {
+                           "slug":  "object",
+                           "tier":  "core",
+                           "methods":  1
+                       },
+                       {
+                           "slug":  "pcg",
+                           "tier":  "core",
+                           "methods":  15
+                       },
+                       {
+                           "slug":  "performance",
+                           "tier":  "core",
+                           "methods":  19
+                       },
+                       {
+                           "slug":  "physics",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "pipeline",
+                           "tier":  "internal",
+                           "methods":  1
+                       },
+                       {
+                           "slug":  "pose_search",
+                           "tier":  "core",
+                           "methods":  3
+                       },
+                       {
+                           "slug":  "post_process",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "property",
+                           "tier":  "core",
+                           "methods":  4
+                       },
+                       {
+                           "slug":  "python",
+                           "tier":  "core",
+                           "methods":  2
+                       },
+                       {
+                           "slug":  "recorder",
+                           "tier":  "core",
+                           "methods":  8
+                       },
+                       {
+                           "slug":  "render",
+                           "tier":  "core",
+                           "methods":  12
+                       },
+                       {
+                           "slug":  "rendering",
+                           "tier":  "core",
+                           "methods":  4
+                       },
+                       {
+                           "slug":  "sequencer",
+                           "tier":  "core",
+                           "methods":  57
+                       },
+                       {
+                           "slug":  "session",
+                           "tier":  "core",
+                           "methods":  4
+                       },
+                       {
+                           "slug":  "skeleton",
+                           "tier":  "core",
+                           "methods":  46
+                       },
+                       {
+                           "slug":  "source_control",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "spatial",
+                           "tier":  "core",
+                           "methods":  12
+                       },
+                       {
+                           "slug":  "spline",
+                           "tier":  "core",
+                           "methods":  14
+                       },
+                       {
+                           "slug":  "state_tree",
+                           "tier":  "core",
+                           "methods":  5
+                       },
+                       {
+                           "slug":  "static_mesh",
+                           "tier":  "core",
+                           "methods":  4
+                       },
+                       {
+                           "slug":  "system",
+                           "tier":  "core",
+                           "methods":  27
+                       },
+                       {
+                           "slug":  "texture",
+                           "tier":  "core",
+                           "methods":  28
+                       },
+                       {
+                           "slug":  "ui",
+                           "tier":  "core",
+                           "methods":  10
+                       },
+                       {
+                           "slug":  "vehicle",
+                           "tier":  "core",
+                           "methods":  5
+                       },
+                       {
+                           "slug":  "volume",
+                           "tier":  "core",
+                           "methods":  26
+                       },
+                       {
+                           "slug":  "water",
+                           "tier":  "core",
+                           "methods":  6
+                       },
+                       {
+                           "slug":  "widget",
+                           "tier":  "core",
+                           "methods":  32
+                       },
+                       {
+                           "slug":  "world_partition",
+                           "tier":  "core",
+                           "methods":  4
+                       }
+                   ],
+    "tests":  5970,
+    "testsRounded":  "5,900+",
+    "clientsOneClick":  [
+                            "Claude Code",
+                            "Codex CLI",
+                            "Cursor",
+                            "Gemini CLI",
+                            "VS Code Copilot"
+                        ],
+    "clientsManual":  [
+                          "Windsurf",
+                          "Cline"
+                      ]
+}

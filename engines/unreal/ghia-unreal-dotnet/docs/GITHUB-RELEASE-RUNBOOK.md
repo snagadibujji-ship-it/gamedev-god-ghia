@@ -1,0 +1,132 @@
+# GitHub release runbook
+
+This is the short operator guide for cutting a new Unreal-MCP GitHub release **without bypassing the existing CI contract**.
+
+The key rule is simple:
+
+- **`commands/bump_version.py` owns version edits**
+- **`release.yml` owns GitHub Release creation, tag creation, asset upload, and npm publish**
+- **`commands/release_github.py` is only a safe wrapper around those two pieces**
+
+For the deep release architecture and artifact graph, read [`docs/RELEASING.md`](RELEASING.md). This file is the quick "what do I run?" layer.
+
+## Recommended path
+
+### 1. Rehearse first
+
+Run the release workflow in **dry-run** mode before doing a real release:
+
+```bash
+python commands/release_github.py --mode dry-run --wait
+```
+
+That dispatches:
+
+```text
+gh workflow run release.yml --ref main -f dry_run=true
+```
+
+What it does:
+
+- runs the test + artifact legs
+- uploads the plugin/source/bridge artifacts
+- **does not** create a tag
+- **does not** create a GitHub Release
+- **does not** publish `unreal-mcp-cli`
+
+## 2. Prepare the new version
+
+From a clean checkout of the Unreal-MCP repo:
+
+```bash
+python commands/release_github.py --mode prepare --new-version 0.6.5
+```
+
+That runs `commands/bump_version.py` and updates the version-bearing files together.
+
+Then:
+
+1. commit the version bump on a release branch
+2. open a PR
+3. merge it to `main`
+
+The merge publishes nothing (`release.yml` is dispatch-only).
+
+## 3. Dispatch the real release
+
+Once the untagged version is on `main`, dispatch the real release workflow:
+
+```bash
+python commands/release_github.py --mode publish --wait
+```
+
+That dispatches:
+
+```text
+gh workflow run release.yml --ref main -f dry_run=false
+```
+
+The workflow self-gates: if the version on `main` is already tagged, or the self-hosted UE runner is not ready, the run FAILS in `check-version` before any test or publish.
+
+## What the wrapper script does not do
+
+It intentionally does **not**:
+
+- create GitHub tags directly
+- create GitHub Releases directly
+- run `npm publish` directly
+- merge PRs
+- push commits for you
+
+Those actions remain CI-owned or operator-reviewed on purpose.
+
+## Commands summary
+
+### Prepare a version bump
+
+```bash
+python commands/release_github.py --mode prepare --new-version 0.6.5
+```
+
+### Dispatch a rehearsal
+
+```bash
+python commands/release_github.py --mode dry-run --wait
+```
+
+### Dispatch a real publish
+
+```bash
+python commands/release_github.py --mode publish --wait
+```
+
+### Watch the latest release workflow
+
+```bash
+python commands/release_github.py --mode watch
+```
+
+## Safety notes
+
+1. `prepare` requires a **clean working tree**.
+2. `dry-run` and `publish` require `gh` authentication.
+3. Do **not** use `gh run rerun --failed` for release recovery when artifacts are involved; use a full rerun.
+4. The preferred real-release path is still:
+   - prepare version bump
+   - PR
+   - merge to `main`
+   - dispatch `release.yml` (`--mode publish`)
+
+## Recovery
+
+If a release run fails:
+
+1. inspect the failing `release.yml` run
+2. fix the underlying issue
+3. rerun the **entire** workflow, not `--failed`
+
+If you only need to inspect the latest run:
+
+```bash
+python commands/release_github.py --mode watch
+```
