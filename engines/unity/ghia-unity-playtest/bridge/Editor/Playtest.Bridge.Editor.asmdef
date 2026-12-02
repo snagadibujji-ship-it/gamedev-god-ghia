@@ -1,0 +1,19 @@
+{
+  "name": "Playtest.Bridge.Editor",
+  "rootNamespace": "Playtest.Bridge.Editor",
+  "references": [
+    "Playtest.Bridge",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

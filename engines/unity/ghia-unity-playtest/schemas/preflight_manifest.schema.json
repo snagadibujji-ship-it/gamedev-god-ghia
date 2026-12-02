@@ -1,0 +1,1884 @@
+{
+  "$defs": {
+    "ActionCalibration": {
+      "additionalProperties": false,
+      "properties": {
+        "bindings": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Bindings",
+          "type": "array"
+        },
+        "control": {
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "control_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Physical root control name, without a device prefix",
+          "title": "Control Name"
+        },
+        "control_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared Input System control type, e.g. Button, Axis or Stick",
+          "title": "Control Type"
+        },
+        "dead_zone": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dead Zone"
+        },
+        "dead_zone_reason": {
+          "title": "Dead Zone Reason",
+          "type": "string"
+        },
+        "declared_x": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared normalized value measured for this control",
+          "title": "Declared X"
+        },
+        "declared_y": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared second value measured for this control",
+          "title": "Declared Y"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "enum": [
+                "Keyboard",
+                "Mouse",
+                "Gamepad"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Physical device measured for this control; null on records from the keyboard-only snapshot",
+          "title": "Device"
+        },
+        "holds": {
+          "items": {
+            "$ref": "#/$defs/HoldMeasurement"
+          },
+          "title": "Holds",
+          "type": "array"
+        },
+        "inverted_relative_to_entity_basis": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Inverted Relative To Entity Basis"
+        },
+        "lowest_tested_effective_requested_hold_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lowest Tested Effective Requested Hold S"
+        },
+        "minimum_hold_scope": {
+          "title": "Minimum Hold Scope",
+          "type": "string"
+        },
+        "resolution": {
+          "title": "Resolution",
+          "type": "string"
+        },
+        "sensitivity": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Measured response slope, or null when not measured",
+          "title": "Sensitivity"
+        },
+        "sensitivity_reason": {
+          "default": "sensitivity is unknown: one declared value per control was measured, not a response curve",
+          "title": "Sensitivity Reason",
+          "type": "string"
+        },
+        "shortest_observed_effective_hold_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shortest Observed Effective Hold S"
+        },
+        "signed_basis_projections": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Signed Basis Projections",
+          "type": "array"
+        }
+      },
+      "required": [
+        "control",
+        "bindings",
+        "resolution",
+        "holds",
+        "lowest_tested_effective_requested_hold_s",
+        "shortest_observed_effective_hold_s",
+        "minimum_hold_scope",
+        "inverted_relative_to_entity_basis",
+        "signed_basis_projections",
+        "dead_zone",
+        "dead_zone_reason"
+      ],
+      "title": "ActionCalibration",
+      "type": "object"
+    },
+    "ActionDefinition": {
+      "additionalProperties": false,
+      "description": "One action (inputs + default_lease_s) or one skill (steps + max_s), never both.",
+      "properties": {
+        "backend": {
+          "const": "input_system",
+          "title": "Backend",
+          "type": "string"
+        },
+        "default_lease_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3600.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared hold and lease for this action; the measured applied duration is reported separately",
+          "title": "Default Lease S"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/InputBinding"
+              },
+              "maxItems": 3,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Controls held together for one action",
+          "title": "Inputs"
+        },
+        "max_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3600.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Upper bound on the whole skill, including waits",
+          "title": "Max S"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ActionStep"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ordered bounded skill steps",
+          "title": "Steps"
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "title": "ActionDefinition",
+      "type": "object"
+    },
+    "ActionStep": {
+      "additionalProperties": false,
+      "description": "One ordered skill step: hold its inputs, release and verify them, then wait.",
+      "properties": {
+        "hold_s": {
+          "description": "Declared hold in seconds; a tap must be resolved to a tested positive hold",
+          "exclusiveMinimum": 0,
+          "maximum": 3600.0,
+          "title": "Hold S",
+          "type": "number"
+        },
+        "inputs": {
+          "description": "Controls held together for this step",
+          "items": {
+            "$ref": "#/$defs/InputBinding"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "wait_s": {
+          "description": "Seconds to wait after this step's inputs are released and verified",
+          "maximum": 3600.0,
+          "minimum": 0,
+          "title": "Wait S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "inputs",
+        "hold_s",
+        "wait_s"
+      ],
+      "title": "ActionStep",
+      "type": "object"
+    },
+    "AppliedInput": {
+      "additionalProperties": false,
+      "description": "One physical input the bridge applied, as measured at apply and release time.\n\n`applied_duration_s` is the measured interval from device apply acknowledgement to\nobserved release. It is never copied from configured hold time. A relative pointer\nimpulse may report a null duration when its neutral-reset instant was not measured,\nbut it always reports the actual pixel delta it produced.",
+      "properties": {
+        "applied_delta_x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Actual mouse pixel delta, not a configured value",
+          "title": "Applied Delta X"
+        },
+        "applied_delta_y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Actual mouse pixel delta, not a configured value",
+          "title": "Applied Delta Y"
+        },
+        "applied_duration_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Measured apply-to-release seconds",
+          "title": "Applied Duration S"
+        },
+        "control": {
+          "description": "Physical root control, without a device prefix",
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "device": {
+          "enum": [
+            "Keyboard",
+            "Mouse",
+            "Gamepad"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "input_end_wall_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Observed release, wall seconds",
+          "title": "Input End Wall S"
+        },
+        "input_start_wall_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Device apply acknowledgement, wall seconds",
+          "title": "Input Start Wall S"
+        },
+        "release_verified": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Device-state read confirmed this input is no longer held",
+          "title": "Release Verified"
+        },
+        "step_index": {
+          "description": "0 for an action; the ordered step index for a skill",
+          "minimum": 0,
+          "title": "Step Index",
+          "type": "integer"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared normalized value; null for a button",
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Declared second value; 0 for a one-dimensional axis; null for a button",
+          "title": "Y"
+        }
+      },
+      "required": [
+        "step_index",
+        "device",
+        "control"
+      ],
+      "title": "AppliedInput",
+      "type": "object"
+    },
+    "Comparator": {
+      "enum": [
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "changed",
+        "unchanged"
+      ],
+      "title": "Comparator",
+      "type": "string"
+    },
+    "ExecStatus": {
+      "enum": [
+        "requested",
+        "validated",
+        "running",
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out",
+        "rejected"
+      ],
+      "title": "ExecStatus",
+      "type": "string"
+    },
+    "HoldMeasurement": {
+      "additionalProperties": false,
+      "properties": {
+        "effective_in_all_repeats": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "True when every valid repeat's net displacement met the plan's effect tolerance. False is not proof the input had no effect: motion that returns to its start nets to zero",
+          "title": "Effective In All Repeats"
+        },
+        "mean_delta": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean net entity displacement over the valid trials: the change between the read before the input and the read just after it, minus the idle baseline",
+          "title": "Mean Delta"
+        },
+        "mean_magnitude": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean of each valid trial's net displacement magnitude, with the same net meaning",
+          "title": "Mean Magnitude"
+        },
+        "mean_view_turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewTurn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mean change of the game view over the valid trials that measured it, or null when no valid trial did. A view that was not read is unknown, not a turn of zero degrees; null on records from before the view was measured"
+        },
+        "requested_hold_s": {
+          "description": "Probe setting, not the applied duration",
+          "exclusiveMinimum": 0,
+          "title": "Requested Hold S",
+          "type": "number"
+        },
+        "sample_variance": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Sample variance of the per-trial net displacement magnitudes",
+          "title": "Sample Variance"
+        },
+        "valid_trials": {
+          "minimum": 0,
+          "title": "Valid Trials",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "requested_hold_s",
+        "valid_trials",
+        "mean_delta",
+        "mean_magnitude",
+        "sample_variance",
+        "effective_in_all_repeats"
+      ],
+      "title": "HoldMeasurement",
+      "type": "object"
+    },
+    "InputBinding": {
+      "additionalProperties": false,
+      "description": "One physical input and its declared normalized value.",
+      "properties": {
+        "control": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "device": {
+          "enum": [
+            "Keyboard",
+            "Mouse",
+            "Gamepad"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Normalized value in [-1, 1]; null for a button",
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Second normalized value; 0 for a one-dimensional axis; null for a button",
+          "title": "Y"
+        }
+      },
+      "required": [
+        "device",
+        "control"
+      ],
+      "title": "InputBinding",
+      "type": "object"
+    },
+    "InputExecutionEvidence": {
+      "additionalProperties": false,
+      "description": "Release-verified receipts for one exact declaration, kept as local evidence.\n\nThe declaration itself is recorded here rather than inferred from receipts or a label:\nsupport requires exact inputs, values, holds, waits and `max_s`, before any measured\ntiming allowance. Historical bare evidence without a declaration fails closed. This\nrecord proves only that the bridge completed that declaration and applied/released the\nsame physical inputs; it is not a claim about game effects.",
+      "properties": {
+        "action": {
+          "description": "The action name this execution was requested under",
+          "minLength": 1,
+          "title": "Action",
+          "type": "string"
+        },
+        "applied_duration_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Applied Duration S"
+        },
+        "declaration": {
+          "$ref": "#/$defs/ActionDefinition",
+          "description": "The exact requested declaration this evidence proves; required, never guessed"
+        },
+        "input_end_wall_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input End Wall S"
+        },
+        "input_start_wall_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Start Wall S"
+        },
+        "receipts": {
+          "items": {
+            "$ref": "#/$defs/AppliedInput"
+          },
+          "title": "Receipts",
+          "type": "array"
+        },
+        "release_verified": {
+          "title": "Release Verified",
+          "type": "boolean"
+        },
+        "session": {
+          "minLength": 1,
+          "title": "Session",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ExecStatus"
+        },
+        "wall_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wall Utc"
+        }
+      },
+      "required": [
+        "action",
+        "session",
+        "status",
+        "release_verified",
+        "declaration"
+      ],
+      "title": "InputExecutionEvidence",
+      "type": "object"
+    },
+    "InspectionCap": {
+      "additionalProperties": false,
+      "description": "How completely one collection was sampled.\n\nAn uncounted total stays null; it is never guessed from the returned sample. A known\nobserved count must agree with `truncated`: true means some items were left out, false\nmeans the returned sample is the whole collection.",
+      "properties": {
+        "limit": {
+          "exclusiveMinimum": 0,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "observed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Items seen, or null when the total is unknown",
+          "title": "Observed"
+        },
+        "returned": {
+          "minimum": 0,
+          "title": "Returned",
+          "type": "integer"
+        },
+        "truncated": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the sample was capped, or null when unknown",
+          "title": "Truncated"
+        }
+      },
+      "required": [
+        "limit",
+        "observed",
+        "returned",
+        "truncated"
+      ],
+      "title": "InspectionCap",
+      "type": "object"
+    },
+    "ManifestAction": {
+      "additionalProperties": false,
+      "properties": {
+        "axis": {
+          "title": "Axis",
+          "type": "boolean"
+        },
+        "calibrations": {
+          "items": {
+            "$ref": "#/$defs/ActionCalibration"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Calibrations",
+          "type": "array"
+        },
+        "execution_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InputExecutionEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Release-verified receipts for this exact declaration, or null when unproven"
+        },
+        "execution_supported": {
+          "description": "True only when execution_evidence completed with verified release for this exact declaration",
+          "title": "Execution Supported",
+          "type": "boolean"
+        },
+        "hold_effect": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Entity-displacement response in repeated trials for the exact input value and hold, or null if not established",
+          "title": "Hold Effect"
+        },
+        "hold_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3600,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hold S"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/ManifestInput"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "intent": {
+          "minLength": 1,
+          "title": "Intent",
+          "type": "string"
+        },
+        "max_hold_s": {
+          "description": "No per-action override limit has been measured",
+          "title": "Max Hold S",
+          "type": "null"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "preconditions": {
+          "items": {
+            "$ref": "#/$defs/ManifestCheck"
+          },
+          "maxItems": 3,
+          "title": "Preconditions",
+          "type": "array"
+        },
+        "tap_hold_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3600,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tested requested hold, not observed applied duration",
+          "title": "Tap Hold S"
+        }
+      },
+      "required": [
+        "name",
+        "intent",
+        "inputs",
+        "hold_s",
+        "tap_hold_s",
+        "preconditions",
+        "calibrations",
+        "axis",
+        "max_hold_s",
+        "hold_effect",
+        "execution_supported"
+      ],
+      "title": "ManifestAction",
+      "type": "object"
+    },
+    "ManifestCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Field",
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/$defs/Comparator"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "title": "ManifestCheck",
+      "type": "object"
+    },
+    "ManifestGaps": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Coverage",
+          "type": "array"
+        },
+        "scope": {
+          "const": "model_report_relative_to_offered_and_selected_evidence",
+          "title": "Scope",
+          "type": "string"
+        },
+        "uncontrollable": {
+          "description": "Model-reported gaps; harness limitations are recorded separately",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Uncontrollable",
+          "type": "array"
+        },
+        "unjudgeable": {
+          "description": "Model-reported gaps relative to the selected readers",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Unjudgeable",
+          "type": "array"
+        },
+        "unobservable": {
+          "description": "Model-reported gaps relative to the offered and selected evidence",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Unobservable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "unobservable",
+        "uncontrollable",
+        "unjudgeable",
+        "coverage"
+      ],
+      "title": "ManifestGaps",
+      "type": "object"
+    },
+    "ManifestImage": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "exclusiveMinimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "capture_game_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Capture Game S"
+        },
+        "mime": {
+          "enum": [
+            "image/png",
+            "image/jpeg"
+          ],
+          "title": "Mime",
+          "type": "string"
+        },
+        "provenance": {
+          "minLength": 1,
+          "title": "Provenance",
+          "type": "string"
+        },
+        "same_session": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Same Session"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mime",
+        "bytes",
+        "sha256",
+        "provenance",
+        "same_session",
+        "capture_game_s"
+      ],
+      "title": "ManifestImage",
+      "type": "object"
+    },
+    "ManifestInput": {
+      "additionalProperties": false,
+      "properties": {
+        "control": {
+          "description": "Physical root control, without a device prefix",
+          "minLength": 1,
+          "title": "Control",
+          "type": "string"
+        },
+        "control_id": {
+          "description": "Stable canonical control id offered by preflight",
+          "minLength": 1,
+          "title": "Control Id",
+          "type": "string"
+        },
+        "device": {
+          "enum": [
+            "Keyboard",
+            "Mouse",
+            "Gamepad"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Y"
+        }
+      },
+      "required": [
+        "control_id",
+        "device",
+        "control",
+        "x",
+        "y"
+      ],
+      "title": "ManifestInput",
+      "type": "object"
+    },
+    "ManifestInvariant": {
+      "additionalProperties": false,
+      "properties": {
+        "catches": {
+          "description": "Model-proposed failure meaning; not a verified finding",
+          "minLength": 1,
+          "title": "Catches",
+          "type": "string"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "non_decreasing",
+                "non_increasing"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Direction"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Field"
+        },
+        "kind": {
+          "enum": [
+            "range",
+            "monotonic",
+            "implies"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Min"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "description": "Model-cited source; not independently verified",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "then": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ManifestCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unless": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ManifestCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ManifestCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "source",
+        "catches",
+        "field",
+        "direction",
+        "min",
+        "max",
+        "when",
+        "then",
+        "unless"
+      ],
+      "title": "ManifestInvariant",
+      "type": "object"
+    },
+    "ManifestProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "enum": [
+            "up",
+            "down"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "field": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Field",
+          "type": "string"
+        },
+        "why": {
+          "minLength": 1,
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "direction",
+        "why"
+      ],
+      "title": "ManifestProgress",
+      "type": "object"
+    },
+    "ManifestReader": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Alias",
+          "type": "string"
+        },
+        "declared_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Declared Type"
+        },
+        "descriptor": {
+          "additionalProperties": true,
+          "title": "Descriptor",
+          "type": "object"
+        },
+        "field_id": {
+          "minLength": 1,
+          "title": "Field Id",
+          "type": "string"
+        },
+        "freshness": {
+          "title": "Freshness",
+          "type": "null"
+        },
+        "freshness_evidence": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Freshness Evidence"
+        },
+        "freshness_reason": {
+          "minLength": 1,
+          "title": "Freshness Reason",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "bool",
+                "number",
+                "string",
+                "vector",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Kind"
+        },
+        "selection_id": {
+          "description": "The field token selected by the model",
+          "minLength": 1,
+          "title": "Selection Id",
+          "type": "string"
+        },
+        "why": {
+          "minLength": 1,
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alias",
+        "selection_id",
+        "field_id",
+        "why",
+        "declared_type",
+        "kind",
+        "descriptor",
+        "freshness",
+        "freshness_reason",
+        "freshness_evidence"
+      ],
+      "title": "ManifestReader",
+      "type": "object"
+    },
+    "ManifestSkill": {
+      "additionalProperties": false,
+      "properties": {
+        "calibrations": {
+          "items": {
+            "$ref": "#/$defs/ActionCalibration"
+          },
+          "title": "Calibrations",
+          "type": "array"
+        },
+        "execution_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InputExecutionEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Release-verified ordered receipts for this exact skill, or null when unproven"
+        },
+        "execution_supported": {
+          "title": "Execution Supported",
+          "type": "boolean"
+        },
+        "max_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 3600,
+          "title": "Max S",
+          "type": "number"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "purpose": {
+          "minLength": 1,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ManifestSkillStep"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "purpose",
+        "steps",
+        "max_s",
+        "calibrations",
+        "execution_supported"
+      ],
+      "title": "ManifestSkill",
+      "type": "object"
+    },
+    "ManifestSkillStep": {
+      "additionalProperties": false,
+      "properties": {
+        "hold_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3600,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hold S"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/ManifestInput"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "tap_hold_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3600,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tested requested hold for a one-input step, or null",
+          "title": "Tap Hold S"
+        },
+        "wait_s": {
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Wait S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "inputs",
+        "hold_s",
+        "tap_hold_s",
+        "wait_s"
+      ],
+      "title": "ManifestSkillStep",
+      "type": "object"
+    },
+    "ReachBounds": {
+      "additionalProperties": false,
+      "description": "One explicit axis-aligned entry volume, in the frame its region declares.\n\nAll six coordinates are finite and each axis is ordered `min < max`. Malformed geometry is rejected,\nnever repaired or clamped: a volume the author did not state is not a volume this run may measure.",
+      "properties": {
+        "max": {
+          "description": "Upper corner [x, y, z]",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Max",
+          "type": "array"
+        },
+        "min": {
+          "description": "Lower corner [x, y, z]",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Min",
+          "type": "array"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "title": "ReachBounds",
+      "type": "object"
+    },
+    "ReachRegion": {
+      "additionalProperties": false,
+      "description": "An operator's declaration of a place, and the one measured pose its distance derives from.\n\nThe declaration is an assertion about the game, not a measurement and not a verified target. It names\nits author, source and verification status; no value here is produced by the preflight model. The run\nmeasures only the declared pose source, in the declared frame and scene, and derives distance and\nmembership from it. Neither result says the objective was completed.",
+      "properties": {
+        "author": {
+          "description": "Who declared this place",
+          "minLength": 1,
+          "title": "Author",
+          "type": "string"
+        },
+        "bounds": {
+          "$ref": "#/$defs/ReachBounds"
+        },
+        "frame": {
+          "const": "world",
+          "description": "The coordinate frame the bounds are stated in",
+          "title": "Frame",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "pose": {
+          "const": "probe_anchor",
+          "description": "The measured pose the distance is derived from; the bridge probe anchor's world position",
+          "title": "Pose",
+          "type": "string"
+        },
+        "purpose": {
+          "description": "What this place is for, as the author asserts it",
+          "minLength": 1,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "region_id": {
+          "description": "Unique id; also names this region's derived fields",
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Region Id",
+          "type": "string"
+        },
+        "scene": {
+          "description": "The scene this volume is declared in",
+          "minLength": 1,
+          "title": "Scene",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the declared geometry came from",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "verification": {
+          "description": "Whether the author asserts the place; neither value is a measurement by this run",
+          "enum": [
+            "unverified",
+            "operator_asserted"
+          ],
+          "title": "Verification",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region_id",
+        "label",
+        "purpose",
+        "frame",
+        "scene",
+        "bounds",
+        "pose",
+        "author",
+        "source",
+        "verification"
+      ],
+      "title": "ReachRegion",
+      "type": "object"
+    },
+    "SelectionCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "action_cap": {
+          "enum": [
+            14,
+            18
+          ],
+          "title": "Action Cap",
+          "type": "integer"
+        },
+        "action_cap_reached": {
+          "title": "Action Cap Reached",
+          "type": "boolean"
+        },
+        "gap_caps_reached": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Gap Caps Reached",
+          "type": "object"
+        },
+        "offered_controls": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Offered Controls",
+          "type": "array"
+        },
+        "offered_fields": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Offered Fields",
+          "type": "array"
+        },
+        "reader_cap": {
+          "const": 16,
+          "title": "Reader Cap",
+          "type": "integer"
+        },
+        "reader_cap_reached": {
+          "title": "Reader Cap Reached",
+          "type": "boolean"
+        },
+        "skill_cap": {
+          "const": 6,
+          "title": "Skill Cap",
+          "type": "integer"
+        },
+        "skill_cap_reached": {
+          "title": "Skill Cap Reached",
+          "type": "boolean"
+        },
+        "unoffered_controls": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Unoffered Controls",
+          "type": "array"
+        },
+        "unoffered_fields": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Unoffered Fields",
+          "type": "array"
+        },
+        "unselected_field_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unselected Field Ids",
+          "type": "array"
+        },
+        "unsupported_bindings": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Unsupported Bindings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "offered_fields",
+        "unselected_field_ids",
+        "unoffered_fields",
+        "offered_controls",
+        "unoffered_controls",
+        "unsupported_bindings",
+        "reader_cap",
+        "reader_cap_reached",
+        "action_cap",
+        "action_cap_reached",
+        "skill_cap",
+        "skill_cap_reached",
+        "gap_caps_reached"
+      ],
+      "title": "SelectionCoverage",
+      "type": "object"
+    },
+    "ViewTurn": {
+      "additionalProperties": false,
+      "description": "How far the game view turned: the mean change between the view read just before an input and\nthe read just after it, over the valid trials that measured it both times.\n\nYaw is wrapped to [-180, 180) per trial before averaging, so a turn across the +/-180 degree seam\nis a small change, not a near-full circle. A positive yaw turns right and a positive pitch looks down.\nThe same wrap means a turn of 180 degrees or more in one apply cannot be read from two readings: it\nshows as a smaller turn, and repeats that differ by a little then differ by a lot. `spread_deg` is how\nfar the trials disagree, so a mean that cannot be trusted says so.",
+      "properties": {
+        "pitch_deg": {
+          "description": "Mean pitch change",
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Pitch Deg",
+          "type": "number"
+        },
+        "spread_deg": {
+          "description": "The largest difference between any two of these trials' changes, along yaw or pitch, in degrees; 0 for a single trial, which cannot show whether the turn repeats",
+          "minimum": 0,
+          "title": "Spread Deg",
+          "type": "number"
+        },
+        "trials": {
+          "description": "Valid trials that read the view before and after the input",
+          "minimum": 1,
+          "title": "Trials",
+          "type": "integer"
+        },
+        "yaw_deg": {
+          "description": "Mean yaw change",
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Yaw Deg",
+          "type": "number"
+        }
+      },
+      "required": [
+        "trials",
+        "yaw_deg",
+        "pitch_deg",
+        "spread_deg"
+      ],
+      "title": "ViewTurn",
+      "type": "object"
+    }
+  },
+  "$id": "upa/preflight_manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actions": {
+      "items": {
+        "$ref": "#/$defs/ManifestAction"
+      },
+      "maxItems": 18,
+      "title": "Actions",
+      "type": "array"
+    },
+    "discovery_caps": {
+      "additionalProperties": {
+        "$ref": "#/$defs/InspectionCap"
+      },
+      "title": "Discovery Caps",
+      "type": "object"
+    },
+    "entity": {
+      "additionalProperties": true,
+      "title": "Entity",
+      "type": "object"
+    },
+    "entity_id": {
+      "minLength": 1,
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "gaps": {
+      "$ref": "#/$defs/ManifestGaps"
+    },
+    "image": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ManifestImage"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "invariants": {
+      "items": {
+        "$ref": "#/$defs/ManifestInvariant"
+      },
+      "maxItems": 12,
+      "title": "Invariants",
+      "type": "array"
+    },
+    "inventory_caps": {
+      "additionalProperties": {
+        "$ref": "#/$defs/InspectionCap"
+      },
+      "title": "Inventory Caps",
+      "type": "object"
+    },
+    "packet_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Packet Sha256",
+      "type": "string"
+    },
+    "progress": {
+      "items": {
+        "$ref": "#/$defs/ManifestProgress"
+      },
+      "maxItems": 6,
+      "title": "Progress",
+      "type": "array"
+    },
+    "reach_regions": {
+      "items": {
+        "$ref": "#/$defs/ReachRegion"
+      },
+      "maxItems": 8,
+      "title": "Reach Regions",
+      "type": "array"
+    },
+    "readers": {
+      "items": {
+        "$ref": "#/$defs/ManifestReader"
+      },
+      "maxItems": 16,
+      "title": "Readers",
+      "type": "array"
+    },
+    "reset_bindings": {
+      "title": "Reset Bindings",
+      "type": "null"
+    },
+    "reset_bindings_reason": {
+      "minLength": 1,
+      "title": "Reset Bindings Reason",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "selection": {
+      "$ref": "#/$defs/SelectionCoverage"
+    },
+    "skills": {
+      "items": {
+        "$ref": "#/$defs/ManifestSkill"
+      },
+      "maxItems": 6,
+      "title": "Skills",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "packet_sha256",
+    "entity_id",
+    "entity",
+    "inventory_caps",
+    "discovery_caps",
+    "image",
+    "readers",
+    "actions",
+    "skills",
+    "progress",
+    "invariants",
+    "gaps",
+    "selection",
+    "reset_bindings",
+    "reset_bindings_reason"
+  ],
+  "title": "PreflightManifest",
+  "type": "object"
+}

@@ -1,0 +1,192 @@
+{
+  "$defs": {
+    "Engine": {
+      "enum": [
+        "unity",
+        "three"
+      ],
+      "title": "Engine",
+      "type": "string"
+    },
+    "InputBackend": {
+      "enum": [
+        "input_system",
+        "legacy",
+        "dom"
+      ],
+      "title": "InputBackend",
+      "type": "string"
+    },
+    "LockState": {
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "title": "Held",
+          "type": "boolean"
+        },
+        "owner_pid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owner Pid"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Port"
+        }
+      },
+      "required": [
+        "held"
+      ],
+      "title": "LockState",
+      "type": "object"
+    }
+  },
+  "$id": "upa/status.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bridge_version": {
+      "title": "Bridge Version",
+      "type": "string"
+    },
+    "capture": {
+      "title": "Capture",
+      "type": "boolean"
+    },
+    "capture_self_test": {
+      "enum": [
+        "passed",
+        "failed",
+        "unknown"
+      ],
+      "title": "Capture Self Test",
+      "type": "string"
+    },
+    "clock_control": {
+      "title": "Clock Control",
+      "type": "boolean"
+    },
+    "engine": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Engine"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The engine the bridge runs in; null from a Unity bridge that predates the field"
+    },
+    "engine_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The engine's own version string, as the engine reports it; null when unmeasured",
+      "title": "Engine Version"
+    },
+    "game_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Game clock; null when no game is running",
+      "title": "Game S"
+    },
+    "input_backends": {
+      "items": {
+        "$ref": "#/$defs/InputBackend"
+      },
+      "title": "Input Backends",
+      "type": "array"
+    },
+    "lock": {
+      "$ref": "#/$defs/LockState"
+    },
+    "project": {
+      "title": "Project",
+      "type": "string"
+    },
+    "protocol": {
+      "default": "upa/1",
+      "pattern": "^upa/\\d+$",
+      "title": "Protocol",
+      "type": "string"
+    },
+    "seq": {
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "session": {
+      "minLength": 1,
+      "title": "Session",
+      "type": "string"
+    },
+    "type": {
+      "const": "status",
+      "default": "status",
+      "title": "Type",
+      "type": "string"
+    },
+    "unity_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Unity's version; null exactly when the engine is not Unity",
+      "title": "Unity Version"
+    },
+    "wall_utc": {
+      "format": "date-time",
+      "title": "Wall Utc",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session",
+    "seq",
+    "wall_utc",
+    "bridge_version",
+    "unity_version",
+    "project",
+    "input_backends",
+    "clock_control",
+    "capture",
+    "capture_self_test",
+    "lock"
+  ],
+  "title": "Status",
+  "type": "object"
+}

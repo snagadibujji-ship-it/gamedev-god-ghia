@@ -1,0 +1,389 @@
+{
+  "$defs": {
+    "Comparator": {
+      "enum": [
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "changed",
+        "unchanged"
+      ],
+      "title": "Comparator",
+      "type": "string"
+    },
+    "DirectiveErrorClass": {
+      "enum": [
+        "wrong_target",
+        "unreachable",
+        "precondition_false",
+        "action_rejected",
+        "no_attempt",
+        "ambiguous"
+      ],
+      "title": "DirectiveErrorClass",
+      "type": "string"
+    },
+    "DirectiveOutcome": {
+      "enum": [
+        "open",
+        "met",
+        "not_met",
+        "expired",
+        "invalidated",
+        "unknown"
+      ],
+      "title": "DirectiveOutcome",
+      "type": "string"
+    },
+    "DirectiveWindow": {
+      "additionalProperties": false,
+      "description": "What S1's inputs did between a directive first reaching S1 and its outcome. Counts, never a verdict.\n\nA `not_met` whose window completed no input was never tested. The window says so, and so does the\ndirective's `error_class`.",
+      "properties": {
+        "escalations": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Escalations",
+          "type": "integer"
+        },
+        "first_game_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Game time of that context's observation; the deadline counts from here. Null when the game clock was unknown",
+          "title": "First Game S"
+        },
+        "first_turn": {
+          "description": "The first turn whose context stated the directive",
+          "minimum": 0,
+          "title": "First Turn",
+          "type": "integer"
+        },
+        "inputs_completed": {
+          "minimum": 0,
+          "title": "Inputs Completed",
+          "type": "integer"
+        },
+        "inputs_rejected": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "By the bridge's reason",
+          "propertyNames": {
+            "$ref": "#/$defs/RejectReason"
+          },
+          "title": "Inputs Rejected",
+          "type": "object"
+        },
+        "inputs_sent": {
+          "minimum": 0,
+          "title": "Inputs Sent",
+          "type": "integer"
+        },
+        "inputs_unfinished": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "Failed, cancelled or timed out, by terminal status",
+          "propertyNames": {
+            "$ref": "#/$defs/ExecStatus"
+          },
+          "title": "Inputs Unfinished",
+          "type": "object"
+        },
+        "inputs_unrecorded": {
+          "default": 0,
+          "description": "Sent, but the bridge returned no record",
+          "minimum": 0,
+          "title": "Inputs Unrecorded",
+          "type": "integer"
+        },
+        "turns": {
+          "description": "Turns completed from first_turn up to the outcome",
+          "minimum": 0,
+          "title": "Turns",
+          "type": "integer"
+        },
+        "waits": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Waits",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first_turn",
+        "turns",
+        "inputs_sent",
+        "inputs_completed"
+      ],
+      "title": "DirectiveWindow",
+      "type": "object"
+    },
+    "ExecStatus": {
+      "enum": [
+        "requested",
+        "validated",
+        "running",
+        "completed",
+        "failed",
+        "cancelled",
+        "timed_out",
+        "rejected"
+      ],
+      "title": "ExecStatus",
+      "type": "string"
+    },
+    "Expected": {
+      "additionalProperties": false,
+      "description": "A checkable postcondition over a public observation field.",
+      "properties": {
+        "field": {
+          "description": "Dotted path into the observation, e.g. public.<reader>",
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/$defs/Comparator"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ],
+      "title": "Expected",
+      "type": "object"
+    },
+    "RejectReason": {
+      "enum": [
+        "stale_age",
+        "stale_fields",
+        "unknown_action",
+        "invalid_params",
+        "not_playing",
+        "busy"
+      ],
+      "title": "RejectReason",
+      "type": "string"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "field",
+            "entity",
+            "ui_element",
+            "location"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref": {
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "title": "Target",
+      "type": "object"
+    }
+  },
+  "$id": "upa/directive.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "based_on_seq": {
+      "minimum": 0,
+      "title": "Based On Seq",
+      "type": "integer"
+    },
+    "continue_if": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the frontier says to inspect to keep pursuing, authored as advice; null when unknown",
+      "title": "Continue If"
+    },
+    "deadline_game_s": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deadline Game S"
+    },
+    "directive_id": {
+      "minLength": 1,
+      "title": "Directive Id",
+      "type": "string"
+    },
+    "error_class": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DirectiveErrorClass"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "evidence_seq": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Evidence Seq",
+      "type": "array"
+    },
+    "expected": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Expected"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Null when no checkable postcondition; outcome is then 'unknown'"
+    },
+    "model": {
+      "title": "Model",
+      "type": "string"
+    },
+    "objective_quote": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A verbatim substring of the run objective this advice serves, as the frontier quoted it",
+      "title": "Objective Quote"
+    },
+    "outcome": {
+      "$ref": "#/$defs/DirectiveOutcome",
+      "default": "open"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent"
+    },
+    "replan_if": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the frontier says to inspect to replan, authored as advice; null when unknown",
+      "title": "Replan If"
+    },
+    "source": {
+      "const": "frontier",
+      "default": "frontier",
+      "title": "Source",
+      "type": "string"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Target"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "text": {
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    },
+    "tolerance": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tolerance"
+    },
+    "window": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DirectiveWindow"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set when the directive closes; null while open"
+    }
+  },
+  "required": [
+    "directive_id",
+    "model",
+    "based_on_seq",
+    "text"
+  ],
+  "title": "Directive",
+  "type": "object"
+}
