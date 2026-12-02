@@ -1,0 +1,60 @@
+{
+  "mcpServers": {
+    "ghia-all-in-one": {
+      "command": "npx",
+      "args": ["tsx", "engines/cross-engine/ghia-all-in-one/src/index.ts"]
+    },
+    "ghia-playtester": {
+      "command": "uv",
+      "args": ["--directory", "engines/cross-engine/ghia-playtester", "run", "playtester"]
+    },
+    "ghia-unity-python": {
+      "command": "uv",
+      "args": ["--directory", "engines/unity/ghia-unity-python/Server", "run", "server.py"]
+    },
+    "ghia-unity-dotnet": {
+      "command": "node",
+      "args": ["engines/unity/ghia-unity-dotnet/cli/bin/unity-mcp-cli.js"]
+    },
+    "ghia-unity-node": {
+      "command": "node",
+      "args": ["engines/unity/ghia-unity-node/dist/index.js"]
+    },
+    "ghia-unity-playtest": {
+      "command": "uv",
+      "args": ["--directory", "engines/unity/ghia-unity-playtest", "run", "unity-playtest-agent"]
+    },
+    "ghia-unreal-python": {
+      "command": "uv",
+      "args": ["--directory", "engines/unreal/ghia-unreal-python/mcp-server", "run", "server.py"]
+    },
+    "ghia-unreal-stdio": {
+      "command": "node",
+      "args": ["engines/unreal/ghia-unreal-stdio/stdio-wrapper/index.js"]
+    },
+    "ghia-godot-desktop": {
+      "command": "node",
+      "args": ["engines/godot/ghia-godot-desktop/build/index.js"]
+    },
+    "ghia-godot-node": {
+      "command": "node",
+      "args": ["engines/godot/ghia-godot-node/build/index.js"]
+    },
+    "ghia-blender-relay": {
+      "command": "uv",
+      "args": ["--directory", "engines/blender/ghia-blender-relay", "run", "blendrelay-mcp"]
+    },
+    "ghia-blender-mcp": {
+      "command": "uv",
+      "args": ["--directory", "engines/blender/ghia-blender-mcp", "run", "mcp-blender"]
+    },
+    "ghia-blender-server": {
+      "command": "uv",
+      "args": ["--directory", "engines/blender/ghia-blender-server", "run", "blender-mcp-server"]
+    },
+    "ghia-roblox-devkit": {
+      "command": "bash",
+      "args": ["engines/roblox/ghia-roblox-devkit/mcp/blender-mcp.sh"]
+    }
+  }
+}
