@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-blender"
+version = "0.3.0"
+description = "The most comprehensive MCP server for Blender - 218 tools for 3D modeling, AI generation, MSFS content creation, and more"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "MCP Blender Contributors" }
+]
+keywords = ["mcp", "blender", "3d", "model-context-protocol", "ai", "msfs", "flight-simulator", "livery", "aircraft"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+]
+
+dependencies = [
+    "mcp>=1.0.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.3.0",
+]
+
+[project.scripts]
+mcp-blender = "mcp_blender.server:main"
+
+[project.urls]
+Homepage = "https://github.com/RFingAdam/mcp-blender"
+Repository = "https://github.com/RFingAdam/mcp-blender"
+Issues = "https://github.com/RFingAdam/mcp-blender/issues"
+Changelog = "https://github.com/RFingAdam/mcp-blender/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_blender"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]  # Line length handled pragmatically for readability
+
+[tool.ruff.lint.per-file-ignores]
+# Blender addons require bl_info before imports
+"addon/blender_mcp_addon/__init__.py" = ["E402"]
+# Blender integration test requires conditional imports and has intentional unused results
+"tests/blender_integration_test.py" = ["E402", "F841"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
