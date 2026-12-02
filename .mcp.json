@@ -30,7 +30,7 @@
     },
     "ghia-unreal-stdio": {
       "command": "node",
-      "args": ["engines/unreal/ghia-unreal-stdio/stdio-wrapper/index.js"]
+      "args": ["engines/unreal/ghia-unreal-stdio/stdio-wrapper/bin/funplay-unreal-mcp.js"]
     },
     "ghia-godot-desktop": {
       "command": "node",
